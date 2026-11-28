@@ -54,7 +54,7 @@ Les scripts sont en Python 3.8+ (bibliothèque standard seulement), lancés par 
 
 ## Garde-fou Git
 
-Le hook analyse toute la commande : enchaînements `;`, `&&`, `||`, `|`, `&`, retours à la ligne, `$(…)`, `bash -c "…"`, variables et `sudo` en tête, options globales `-C`, `-c`, `--git-dir`… Pour l'outil PowerShell, il suit aussi l'opérateur d'appel `&`, `git.exe` et son chemin complet (casse ignorée), les chaînes `'…'` et `"…"` (guillemets typographiques compris), le backtick et la continuation de ligne, les here-strings `@'…'@` et `@"…"@` (seuls les `$(…)` de la seconde sont analysés), les groupements `(…)`, `$(…)`, `@(…)`, `{…}`, `@{…}` (un groupement qui ne contient que des chaînes littérales vaut ces chaînes : `iex ('git push …')`), les affectations (`$r = git …`), les virgules (`main,dev`), les commentaires `#` et `<# … #>`, les redirections (`2>&1`, `*> $null`), et les programmes qui lancent du code : `cmd /c`, `bash -c`, `pwsh` ou `powershell` (`-Command`, `-EncodedCommand`), `Invoke-Expression`, `Start-Process`.
+Le hook analyse toute la commande : enchaînements `;`, `&&`, `||`, `|`, `&`, retours à la ligne, `$(…)`, `bash -c "…"`, variables, `sudo` et `rtk` en tête, options globales `-C`, `-c`, `--git-dir`… Avec rtk (reconnu par son nom, son chemin ou `rtk.exe`, après ses options `-v`, `--skip-env`), il analyse `rtk git …`, `rtk bypass|proxy|err|test|summary|run <commande>` et la chaîne confiée à un shell par `--shell <S>` ou `run -c` (sh/bash, pwsh/powershell ou cmd ; sans `--shell`, `run -c` suit le défaut de rtk : cmd sous Windows, sh ailleurs). Depuis l'outil Bash aussi, `cmd /c` ou `/k` (et `cmd //c` de Git Bash), `pwsh` et `powershell` (`-c`, `-Command`, `-EncodedCommand`) sont ouverts comme pour l'outil PowerShell. Pour l'outil PowerShell, il suit aussi l'opérateur d'appel `&`, `git.exe` et son chemin complet (casse ignorée), les chaînes `'…'` et `"…"` (guillemets typographiques compris), le backtick et la continuation de ligne, les here-strings `@'…'@` et `@"…"@` (seuls les `$(…)` de la seconde sont analysés), les groupements `(…)`, `$(…)`, `@(…)`, `{…}`, `@{…}` (un groupement qui ne contient que des chaînes littérales vaut ces chaînes : `iex ('git push …')`), les affectations (`$r = git …`), les virgules (`main,dev`), les commentaires `#` et `<# … #>`, les redirections (`2>&1`, `*> $null`), et les programmes qui lancent du code : `cmd /c`, `bash -c`, `pwsh` ou `powershell` (`-Command`, `-EncodedCommand`), `Invoke-Expression`, `Start-Process`.
 
 | Décision | Commandes |
 |---|---|
@@ -65,6 +65,8 @@ Le hook analyse toute la commande : enchaînements `;`, `&&`, `||`, `|`, `&`, re
 Mode strict, pour un dépôt partagé : `GIT_GUARD_STRICT=1` dans l'environnement (ou dans `env` d'un `.claude/settings.json` de projet) fait demander toute écriture Git : commit, push, rebase, merge, pull, checkout, switch, add, rm, mv, stash (hors `list`/`show`), création ou suppression de tag ou de branche, `config` et `remote` en écriture. Les refus ne changent pas.
 
 Le hook ne renvoie jamais `allow` : il ne contourne pas les permissions. Sans Python, il ne décide rien (jamais de blocage involontaire). Les alias Git (`git co`) ne sont pas résolus.
+
+Les hooks d'un même événement tournent en parallèle : git-guard lit la commande écrite par Claude, pas celle que le hook rtk réécrit. Il analyse donc aussi les commandes écrites directement avec rtk.
 
 ## Suivi de tâche
 
@@ -104,7 +106,8 @@ Avec le plugin [`suivi-demande`](../suivi-demande/README.md), l'orchestrateur re
   - les scripts lancés : `pwsh -File x.ps1`, `. .\x.ps1` ;
   - un `-EncodedCommand` illisible (base64 ou UTF-16LE invalide) ;
   - un paramètre de `Start-Process` abrégé (`-Arg`, `-Wor`…) placé avant le programme ou ses arguments : non reconnu, sa valeur est prise pour eux (`Start-Process -Arg 'push --force' git`, `Start-Process git -Wor C:\x 'push --force'`) ; juste après le programme, `-Arg 'push --force'` est vu, sa valeur étant lue comme les arguments ;
-  - d'autres lanceurs que ceux cités plus haut (`wsl git …`), et, depuis l'outil Bash, `pwsh -c …` ou `cmd /c …` : l'analyse POSIX ne les ouvre pas ;
+  - d'autres lanceurs que ceux cités plus haut (`wsl git …`) ;
+  - les options à valeur des enveloppes (`sudo -u x git …`, `nice -n 5 git …`) : elles ne sont pas sautées (`timeout` n'est pas une enveloppe) ;
   - un changement de dossier (`cd`, `Set-Location`) : le push implicite est jugé sur la branche du dossier où la commande démarre.
 - Garde-fou Git, prudence :
   - une branche calculée (`git push origin $(…)`, `$branche`) est supposée non protégée : pas de refus ;
