@@ -26,7 +26,8 @@ MODELE_EFFORT = {
 
 
 def frontmatter(chemin):
-    texte = open(chemin, encoding="utf-8").read()
+    with open(chemin, encoding="utf-8") as f:
+        texte = f.read()
     bloc = re.match(r"^---\n(.*?)\n---\n", texte, re.S).group(1)
     return dict(ligne.split(": ", 1) for ligne in bloc.splitlines() if ": " in ligne), texte
 
@@ -60,7 +61,8 @@ class Agents(unittest.TestCase):
 
 class Hooks(unittest.TestCase):
     def test_declarations(self):
-        hooks = json.load(open(os.path.join(RACINE, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
+        with open(os.path.join(RACINE, "hooks", "hooks.json"), encoding="utf-8") as f:
+            hooks = json.load(f)["hooks"]
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Bash|PowerShell")
         for evenement in ("SessionStart", "PreToolUse", "SubagentStart", "SubagentStop"):
             commande = hooks[evenement][0]["hooks"][0]["command"]

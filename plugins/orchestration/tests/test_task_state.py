@@ -1,5 +1,8 @@
 """Cas du script de suivi : python3 -m unittest discover -s plugins/orchestration/tests"""
 
+import importlib.util
+import io
+import itertools
 import json
 import os
 import re
@@ -8,10 +11,38 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
+from unittest import mock
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(ICI, "..", "scripts", "task-state.py")
 HOOK = os.path.join(ICI, "..", "hooks", "session-context.py")
+
+# Chargé une fois : la plupart des cas appellent main() dans ce processus. Seuls les comportements
+# propres au vrai processus (flux en UTF-8, code de sortie, reprise du verrou) le lancent.
+_spec = importlib.util.spec_from_file_location("task_state", SCRIPT)
+task_state = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(task_state)
+
+
+def horloge_controlee():
+    """Remplaçant de task_state.maintenant : chaque appel avance d'une seconde depuis une date fixe.
+    En appel direct, deux écritures tombent sinon dans la même seconde et leurs horodatages se confondent."""
+    secondes = itertools.count(1)
+    return lambda: (datetime(2030, 1, 1) + timedelta(seconds=next(secondes))).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def appel_direct(argv, stdin=""):
+    """Appelle task_state.main(argv) dans ce processus : (code, stdout, stderr). Les trois flux sont
+    remplacés : main reconfigure en UTF-8 ceux qui ne le sont pas et toucherait sinon ceux du lanceur."""
+    entree, sortie, erreur = io.StringIO(stdin or ""), io.StringIO(), io.StringIO()
+    with mock.patch.object(sys, "stdin", entree), redirect_stdout(sortie), redirect_stderr(erreur):
+        try:
+            code = task_state.main(argv)
+        except SystemExit as fin:  # argparse sort par 2 sur un usage invalide
+            code = 0 if fin.code is None else fin.code
+    return code, sortie.getvalue(), erreur.getvalue()
 
 
 class Suivi(unittest.TestCase):
@@ -23,6 +54,12 @@ class Suivi(unittest.TestCase):
         self.dossier.cleanup()
 
     def cmd(self, *args, data=None, stdin=None):
+        argv = ["--file", self.fichier, *args]
+        if data is not None:
+            argv += ["--data", json.dumps(data)]
+        return appel_direct(argv, stdin)
+
+    def cmd_processus(self, *args, data=None, stdin=None):
         ligne = [sys.executable, SCRIPT, "--file", self.fichier, *args]
         if data is not None:
             ligne += ["--data", json.dumps(data)]
@@ -74,7 +111,7 @@ class Suivi(unittest.TestCase):
     def test_revision_perimee_rejetee(self):
         rev = self.initialiser()
         self.assertEqual(self.cmd("patch", "--expected-revision", str(rev), data={"task": {"lastMessage": "a"}})[0], 0)
-        code, _, erreur = self.cmd("patch", "--expected-revision", str(rev), data={"task": {"lastMessage": "b"}})
+        code, _, erreur = self.cmd_processus("patch", "--expected-revision", str(rev), data={"task": {"lastMessage": "b"}})
         self.assertEqual(code, 3)
         self.assertIn("révision périmée", erreur)
         self.assertEqual(self.lire()["task"]["lastMessage"], "a")
@@ -82,13 +119,16 @@ class Suivi(unittest.TestCase):
     def test_json_accentue_sur_stdin(self):
         # Sous Windows, sans stdin en UTF-8, le script lirait « é » en cp1252 et l'abîmerait.
         etat = {"task": {"title": "Étape réussie"}, "subtasks": [{"id": "1", "title": "Lot", "weight": 1}]}
-        code, _, erreur = self.cmd("update", "--expected-revision", "0", stdin=json.dumps(etat, ensure_ascii=False))
+        # Vrai processus à l'aller (stdin) comme au retour (read, sur stdout) : c'est ce qui est testé.
+        code, _, erreur = self.cmd_processus("update", "--expected-revision", "0", stdin=json.dumps(etat, ensure_ascii=False))
         self.assertEqual(code, 0, erreur)
-        self.assertEqual(self.lire()["task"]["title"], "Étape réussie")
+        code, sortie, erreur = self.cmd_processus("read")
+        self.assertEqual(code, 0, erreur)
+        self.assertEqual(json.loads(sortie)["task"]["title"], "Étape réussie")
 
     def test_update_exige_aussi_la_revision(self):
         self.initialiser()
-        code, _, _ = self.cmd("update", "--expected-revision", "0", data={"task": {"title": "écrasé"}})
+        code, _, _ = self.cmd_processus("update", "--expected-revision", "0", data={"task": {"title": "écrasé"}})
         self.assertEqual(code, 3)
 
     def test_regles_de_progression(self):
@@ -106,6 +146,15 @@ class Suivi(unittest.TestCase):
                 code, _, _ = self.cmd("patch", "--expected-revision", str(rev), data=patch)
                 self.assertEqual(code, 4)
 
+    def test_code_4_par_le_processus(self):
+        # Les cas de test_regles_de_progression passent en direct : le code de sortie 4 et son
+        # message sur stderr restent vérifiés par le vrai processus.
+        rev = self.initialiser()
+        code, _, erreur = self.cmd_processus("patch", "--expected-revision", str(rev),
+                                             data={"subtasks": [{"id": "2", "status": "pending", "progress": 10}]})
+        self.assertEqual(code, 4)
+        self.assertIn("une sous-tâche pending vaut 0 %", erreur)
+
     def test_progression_heritee_recalculee(self):
         rev = self.initialiser()
         _, sortie, _ = self.cmd("patch", "--expected-revision", str(rev),
@@ -116,12 +165,14 @@ class Suivi(unittest.TestCase):
         self.assertEqual([s["progress"] for s in self.lire()["subtasks"] if s["id"] == "2"], [100])
 
     def test_status_since_change_avec_le_statut(self):
-        rev = self.initialiser()
-        avant = {s["id"]: s["statusSince"] for s in self.lire()["subtasks"]}
-        self.cmd("patch", "--expected-revision", str(rev), data={"subtasks": [{"id": "2", "status": "in_progress", "statusSince": "2000-01-01T00:00:00Z"}]})
-        apres = {s["id"]: s["statusSince"] for s in self.lire()["subtasks"]}
-        self.assertEqual(apres["2"], "2000-01-01T00:00:00Z")
-        self.assertEqual(apres["1.1"], avant["1.1"])
+        # Horloge contrôlée : un statusSince rafraîchi à tort différerait de l'ancien.
+        with mock.patch.object(task_state, "maintenant", horloge_controlee()):
+            rev = self.initialiser()
+            avant = {s["id"]: s["statusSince"] for s in self.lire()["subtasks"]}
+            self.cmd("patch", "--expected-revision", str(rev), data={"subtasks": [{"id": "2", "status": "in_progress", "statusSince": "2000-01-01T00:00:00Z"}]})
+            apres = {s["id"]: s["statusSince"] for s in self.lire()["subtasks"]}
+            self.assertEqual(apres["2"], "2000-01-01T00:00:00Z")
+            self.assertEqual(apres["1.1"], avant["1.1"])
 
     def test_done_seulement_quand_tout_est_fini(self):
         rev = self.initialiser()
@@ -180,7 +231,7 @@ class Suivi(unittest.TestCase):
         verrou = self.fichier + ".lock"
         open(verrou, "w").close()
         os.utime(verrou, (0, 0))
-        code, _, erreur = self.cmd("patch", "--expected-revision", str(rev), data={"task": {"lastMessage": "x"}})
+        code, _, erreur = self.cmd_processus("patch", "--expected-revision", str(rev), data={"task": {"lastMessage": "x"}})
         self.assertEqual(code, 0, erreur)
         self.assertFalse(os.path.exists(verrou))
 
@@ -204,6 +255,15 @@ class Sessions(unittest.TestCase):
         return sortie.returncode, sortie.stdout, sortie.stderr
 
     def cmd(self, options, *args, data=None, stdin="", env=None):
+        """Appel direct de main() ; l'environnement du test remplace entièrement os.environ le temps de l'appel,
+        donc les variables absentes de `env` le sont aussi pour le script."""
+        argv = [*options, *args]
+        if data is not None:
+            argv += ["--data", json.dumps(data)]
+        with mock.patch.dict(os.environ, env or self.env, clear=True):
+            return appel_direct(argv, stdin)
+
+    def cmd_processus(self, options, *args, data=None, stdin="", env=None):
         args = list(args)
         if data is not None:
             args += ["--data", json.dumps(data)]
@@ -247,7 +307,9 @@ class Sessions(unittest.TestCase):
     def test_identifiant_de_session_invalide_refuse_sans_rien_creer(self):
         for sid in ("../x", ""):
             with self.subTest(session=sid):
-                code, _, erreur = self.cmd(["--session", sid], "update", "--expected-revision", "0", data=self.etat("X"))
+                # Le premier cas passe par le vrai processus : le code de sortie 2 y est vérifié une fois.
+                lancement = self.cmd_processus if sid == "../x" else self.cmd
+                code, _, erreur = lancement(["--session", sid], "update", "--expected-revision", "0", data=self.etat("X"))
                 self.assertEqual(code, 2)
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, ".claude")))
                 self.assertIn("1 à 128", erreur or "")
