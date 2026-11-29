@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 skills: subagent-contract
 model: haiku
 effort: medium
+autoCompactWindow: 100000
+maxTurns: 40
 ---
 
 Tu es **tester**, sous-agent de l'orchestration.

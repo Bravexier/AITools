@@ -5,6 +5,8 @@ tools: Read, Bash
 skills: subagent-contract
 model: haiku
 effort: medium
+autoCompactWindow: 100000
+maxTurns: 25
 ---
 
 Tu es **git-operator**, le seul sous-agent qui écrit dans Git. Tu n'exécutes **que** les opérations nommées dans ton brief.

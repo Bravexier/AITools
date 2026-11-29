@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 skills: subagent-contract
 model: sonnet
 effort: medium
+autoCompactWindow: 200000
+maxTurns: 100
 ---
 
 Tu es **implementer**, sous-agent de l'orchestration.

@@ -24,6 +24,16 @@ MODELE_EFFORT = {
     "git-operator": ("haiku", "medium"),
 }
 
+# Sans fenêtre de compaction ni plafond de tours, un agent garde tout son contexte : un implementer est monté
+# à 486 000 tokens en 147 appels. Haiku 5.5 coûte cinq fois plus au-delà de 100 000 tokens de prompt.
+COMPACTION_TOURS = {
+    "explorer": ("200000", "50"),
+    "implementer": ("200000", "100"),
+    "reviewer": ("200000", "50"),
+    "tester": ("100000", "40"),
+    "git-operator": ("100000", "25"),
+}
+
 
 def frontmatter(chemin):
     with open(chemin, encoding="utf-8") as f:
@@ -57,6 +67,13 @@ class Agents(unittest.TestCase):
             with self.subTest(agent=nom):
                 champs, _ = frontmatter(os.path.join(dossier, nom + ".md"))
                 self.assertEqual((champs.get("model"), champs.get("effort")), MODELE_EFFORT[nom])
+
+    def test_compaction_et_plafond_de_tours(self):
+        dossier = os.path.join(RACINE, "agents")
+        for nom, attendu in COMPACTION_TOURS.items():
+            with self.subTest(agent=nom):
+                champs, _ = frontmatter(os.path.join(dossier, nom + ".md"))
+                self.assertEqual((champs.get("autoCompactWindow"), champs.get("maxTurns")), attendu)
 
 
 class Hooks(unittest.TestCase):
@@ -99,6 +116,7 @@ class Hooks(unittest.TestCase):
         code, texte = self.contexte(ORCHESTRATION_DISABLED="")
         self.assertEqual(code, 0)
         self.assertIn("Tu es l'orchestrateur", texte)
+        self.assertIn("ne lance pas d'agent générique (`general-purpose`, `claude`, `fork`)", texte)
         self.assertNotIn("@RACINE@", texte)
         self.assertIn("/scripts/task-state.py", texte)
 
