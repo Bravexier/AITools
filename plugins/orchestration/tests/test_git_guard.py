@@ -1,6 +1,7 @@
 """Cas du hook git-guard : python3 -m unittest discover -s plugins/orchestration/tests"""
 
 import base64
+import io
 import json
 import os
 import shlex
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(ICI, "..", "hooks", "git-guard.py")
@@ -25,20 +27,42 @@ _spec.loader.exec_module(git_guard)
 SANS_ENCODAGE_FORCE = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "GIT_GUARD_STRICT")}
 
 
+class _Flux:
+    """Faux stdin/stdout : le hook n'en lit et n'en écrit que le `.buffer` (octets)."""
+
+    def __init__(self, octets=b""):
+        self.buffer = io.BytesIO(octets)
+
+
 def lancer_brut(entree: str, **env):
-    """Lance le hook comme Claude Code : JSON en UTF-8 sur stdin, sortie lue en UTF-8
+    """Appelle main() du hook comme Claude Code : JSON en UTF-8 sur stdin, sortie lue en UTF-8
     (octets invalides remplacés par U+FFFD). Rend (code de sortie, texte lu)."""
+    stdin, stdout = _Flux(entree.encode("utf-8")), _Flux()
+    # Environnement isolé, rendu intact à la sortie ; sys.stdin et sys.stdout aussi.
+    with mock.patch.dict(os.environ, {**SANS_ENCODAGE_FORCE, **env}, clear=True):
+        with mock.patch.object(sys, "stdin", stdin):
+            with mock.patch.object(sys, "stdout", stdout):
+                code = git_guard.main()
+    return code, stdout.buffer.getvalue().decode("utf-8", "replace")
+
+
+def lancer_processus(entree: str, **env):
+    """Comme lancer_brut, mais dans un vrai processus Python (encodage par défaut du système)."""
     sortie = subprocess.run([sys.executable, HOOK], input=entree.encode("utf-8"), capture_output=True,
                             timeout=20, env={**SANS_ENCODAGE_FORCE, **env})
     return sortie.returncode, sortie.stdout.decode("utf-8", "replace")
 
 
-def lancer(entree: str, **env):
-    """Lance le hook comme Claude Code : rend (code de sortie, décision ou None)."""
-    code, texte = lancer_brut(entree, **env)
+def _decision(code, texte):
+    """(code de sortie, décision ou None) d'après le texte rendu par le hook."""
     if not texte.strip():
         return code, None
     return code, json.loads(texte)["hookSpecificOutput"]["permissionDecision"]
+
+
+def lancer(entree: str, **env):
+    """Appelle le hook comme Claude Code : rend (code de sortie, décision ou None)."""
+    return _decision(*lancer_brut(entree, **env))
 
 
 def evenement(commande, cwd="", tool_name="Bash"):
@@ -63,7 +87,7 @@ class DepotTemporaire:
 
 
 class CasDeLIssue(unittest.TestCase):
-    """Les cas exigés par les critères d'acceptation, via le vrai processus."""
+    """Les cas exigés par les critères d'acceptation, en appelant main() du hook."""
 
     def test_ask(self):
         for commande in ["git reset --hard", "git -C x clean -fd", "git checkout -- .", "git branch -D x"]:
@@ -101,7 +125,7 @@ class Encodage(unittest.TestCase):
 
     def test_raison_lisible(self):
         # Cassé si le hook écrit dans l'encodage local : Claude Code lirait « push forc� interdit ».
-        code, texte = lancer_brut(evenement("git push --force"))
+        code, texte = lancer_processus(evenement("git push --force"))
         self.assertEqual(code, 0)
         self.assertIn("forcé", json.loads(texte)["hookSpecificOutput"]["permissionDecisionReason"])
 
@@ -109,7 +133,7 @@ class Encodage(unittest.TestCase):
         # Cassé si le hook lit stdin dans l'encodage local : le cwd « …dépôt… » devient « …dÃ©pÃ´t… »,
         # git n'y trouve pas la branche courante et le push depuis main n'est plus refusé.
         with DepotTemporaire("main", prefixe="dépôt-") as depot:
-            self.assertEqual(lancer(evenement("git push", depot)), (0, "deny"))
+            self.assertEqual(_decision(*lancer_processus(evenement("git push", depot))), (0, "deny"))
 
 
 class Analyse(unittest.TestCase):
@@ -221,7 +245,7 @@ class ModeStrict(unittest.TestCase):
         self.assertEqual(self.d("git commit -m 'x' ; git push --force", "powershell"), "deny")
 
     def test_variable_d_environnement(self):
-        # Le vrai processus : la variable seule change la décision d'une écriture courante.
+        # Par main() : la variable seule change la décision d'une écriture courante.
         commit = evenement('git commit -m "x"')
         for valeur in ("1", " OUI "):
             with self.subTest(valeur=valeur):
@@ -461,7 +485,7 @@ class PowerShell(unittest.TestCase):
 
 
 class ProcessusPowerShell(unittest.TestCase):
-    """L'outil PowerShell de Claude Code, par le vrai processus du hook."""
+    """L'outil PowerShell de Claude Code, par main() du hook."""
 
     def test_decisions(self):
         for commande, attendu in [("git push --force", "deny"),
@@ -479,7 +503,8 @@ class ProcessusPowerShell(unittest.TestCase):
 
     def test_push_implicite_depuis_un_dossier_accentue(self):
         with DepotTemporaire("main", prefixe="dépôt-") as depot:
-            self.assertEqual(lancer(evenement("git push", depot, tool_name="PowerShell")), (0, "deny"))
+            self.assertEqual(_decision(*lancer_processus(evenement("git push", depot, tool_name="PowerShell"))),
+                             (0, "deny"))
 
     def test_commande_trop_imbriquee(self):
         code, texte = lancer_brut(evenement("$(" * 600, tool_name="PowerShell"))
@@ -589,7 +614,7 @@ class Rtk(unittest.TestCase):
 
     def test_bout_en_bout(self):
         # Un seul sous-processus (~0,3 s) ; l'outil PowerShell est couvert par decider() ci-dessus.
-        self.assertEqual(lancer(evenement("rtk git push --force")), (0, "deny"))
+        self.assertEqual(_decision(*lancer_processus(evenement("rtk git push --force"))), (0, "deny"))
 
 
 class LanceursDepuisBash(unittest.TestCase):
@@ -655,7 +680,7 @@ class LanceursDepuisBash(unittest.TestCase):
 
     def test_bout_en_bout(self):
         # Un seul sous-processus ; cmd est couvert par decider() dans test_cmd.
-        self.assertEqual(lancer(evenement('pwsh -c "git push --force"')), (0, "deny"))
+        self.assertEqual(_decision(*lancer_processus(evenement('pwsh -c "git push --force"'))), (0, "deny"))
 
 
 if __name__ == "__main__":
