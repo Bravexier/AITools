@@ -1,6 +1,6 @@
 {
   "name": "orchestration",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Agents bornés et peu coûteux (explorer, implementer, reviewer, tester, git-operator) pour appliquer la méthode de superpowers ; Git protégé par hook, règles métier sous accord, suivi de tâche facultatif.",
   "license": "MIT"
 }
