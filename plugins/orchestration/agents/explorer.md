@@ -5,6 +5,8 @@ tools: Read, Grep, Glob
 skills: subagent-contract
 model: sonnet
 effort: medium
+autoCompactWindow: 200000
+maxTurns: 50
 ---
 
 Tu es **explorer**, sous-agent de l'orchestration, en **lecture seule**.

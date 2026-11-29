@@ -34,6 +34,8 @@ Message de l'utilisateur
 | `orchestration:tester` | Read, Grep, Glob, Bash | Haiku, effort medium | Build et tests ciblés, résultats réels, aucune correction |
 | `orchestration:git-operator` | Read, Bash | Haiku, effort medium | Seul agent qui écrit dans Git, opérations nommées par son brief |
 
+Chaque agent a une fenêtre de compaction (`autoCompactWindow` : 200 000 tokens sous Sonnet, 100 000 sous Haiku) et un plafond de tours (`maxTurns` : explorer et reviewer 50, implementer 100, tester 40, git-operator 25) : un agent sans l'un ni l'autre est monté à 486 000 tokens de contexte en 147 appels. À la limite de tours, la sortie est rendue partielle et l'orchestrateur reprend l'agent. L'orchestrateur ne lance pas d'agent générique (`general-purpose`, `claude`, `fork`) et ne surcharge pas le modèle d'un agent.
+
 Aucun agent n'a l'outil de délégation (`Agent`) : seul l'orchestrateur enchaîne. Chaque agent précharge le skill `subagent-contract` et rend un rapport qui commence par `Statut : terminé | partiel | bloqué — …` et finit par `Suite : …`.
 
 ## Ce que contient le plugin

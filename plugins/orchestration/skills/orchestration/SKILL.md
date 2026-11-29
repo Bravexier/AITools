@@ -63,6 +63,7 @@ Puis initialise le suivi (skill `orchestration:task-tracking`) : une sous-tâche
 - Corrections et réessais prévus au plan restent autonomes **dans leurs bornes** ; au-delà, c'est un incident.
 - Vague close par build et tests ciblés (`tester`), puis mise à jour du suivi, puis vague suivante.
 - Les sous-agents ne lancent pas d'agents : c'est toi qui enchaînes.
+- Un agent arrêté par son plafond de tours (`maxTurns`) rend une sortie partielle, sans rapport : reprends-le (`SendMessage`) pour qu'il finisse, ou redécoupe le lot. Un lot qui dépasse ce plafond était trop gros.
 
 ### Brief minimal (champs inutiles omis)
 
