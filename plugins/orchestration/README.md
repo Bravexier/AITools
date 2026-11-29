@@ -1,49 +1,36 @@
 # orchestration
 
-Méthode générique de travail à plusieurs agents pour Claude Code ([issue n°5](https://github.com/Bravexier/AITools/issues/5)) : un **orchestrateur** qui dialogue, cadre, fait valider un plan complet et supervise ; des **sous-agents** spécialisés qui exécutent des lots bornés ; des **écritures Git verrouillées** ; un **suivi de tâche** pondéré et versionné.
+Agents bornés et garde-fous pour appliquer la méthode de [superpowers](https://github.com/obra/superpowers) : superpowers conçoit, planifie, exécute et relit ; ce plugin fournit des **sous-agents** peu coûteux, des **écritures Git gardées**, l'**accord obligatoire pour une règle métier** et un **suivi facultatif**. Depuis la 2.0, il n'impose plus de plan validé avant toute exécution.
 
 Installation : voir le [README du dépôt](../../README.md), avec `orchestration` pour nom de plugin. Une fois installé (portée utilisateur), il s'applique à **tous** les projets de la machine ou de l'environnement cloud.
 
-## Le workflow
+## Avec superpowers
 
-```text
-Message de l'utilisateur
- ├─ conversation pure ─────────────→ réponse directe, sans plan
- ├─ il manque des faits ───────────→ explorer / reviewer en lecture seule
- └─ la moindre exécution ──────────→ plan complet → validation du plan ENTIER
-                                       │  (réserve ou accord partiel → plan révisé complet)
-                                       ▼
-                            vague 1 : ≤ 5 agents, ≤ 3 en écriture, périmètres disjoints
-                                       │  rapports lus → build + tests ciblés → suivi à jour
-                                       ▼
-                            vague 2 … → git-operator (confirmation distincte, push autorisé)
-```
-
-- **Plan** : pour chaque étape, résultat attendu, agent, périmètre (fichiers), dépendances, parallélisme et interdits de concurrence, validation, risques, critères d'arrêt, estimation. Totaux honnêtes (chemin critique, coût « indéterminé » plutôt qu'inventé), contrats entre lots fixés.
-- **Confirmations distinctes**, même plan validé : règle métier, opération Git, installation, action irréversible.
-- **Incident hors plan** : le lot et ses dépendants sont suspendus, les lots indépendants continuent ; l'utilisateur tranche ; un contrat changé impose un plan révisé validé.
-- **Règle métier** (état, transition, droit, calcul, déclencheur, notification, donnée affichée) : jamais modifiée sans accord explicite cité dans le brief, sinon `bloqué — règle métier à confirmer`.
+- La méthode vient de superpowers ; en cas d'écart, il l'emporte. Les consignes de l'utilisateur l'emportent sur les deux.
+- Là où un skill superpowers lance « Subagent (general-purpose) », l'orchestrateur lance `implementer` ou `reviewer`, avec le même prompt et le même format de rapport.
+- **Règle métier** : jamais modifiée sans accord explicite cité dans le brief (une conception approuvée qui nomme le changement vaut accord), sinon `bloqué — règle métier à confirmer`.
+- Sans superpowers : section 6 du skill `orchestration`.
 
 ## Les rôles
 
 | Agent | Outils | Modèle | Rôle |
 |---|---|---|---|
 | `orchestration:explorer` | Read, Grep, Glob | Sonnet, effort medium | Analyse en lecture seule |
-| `orchestration:implementer` | Read, Grep, Glob, Edit, Write, Bash | Sonnet, effort medium | Lot d'exécution validé, dans son seul périmètre d'écriture |
+| `orchestration:implementer` | Read, Grep, Glob, Edit, Write, Bash | Sonnet, effort medium | Lot d'exécution, dans son seul périmètre d'écriture ; commits locaux si la consigne les demande |
 | `orchestration:reviewer` | Read, Grep, Glob, Bash | Sonnet, effort medium | Revue en lecture seule (Bash pour `git diff`/`log`) |
 | `orchestration:tester` | Read, Grep, Glob, Bash | Haiku, effort medium | Build et tests ciblés, résultats réels, aucune correction |
-| `orchestration:git-operator` | Read, Bash | Haiku, effort medium | Seul agent qui écrit dans Git, opérations nommées par son brief |
+| `orchestration:git-operator` | Read, Bash | Haiku, effort medium | Opérations Git nommées par son brief |
 
-Chaque agent a une fenêtre de compaction (`autoCompactWindow` : 200 000 tokens sous Sonnet, 100 000 sous Haiku) et un plafond de tours (`maxTurns` : explorer et reviewer 50, implementer 100, tester 40, git-operator 25) : un agent sans l'un ni l'autre est monté à 486 000 tokens de contexte en 147 appels. À la limite de tours, la sortie est rendue partielle et l'orchestrateur reprend l'agent. L'orchestrateur ne lance pas d'agent générique (`general-purpose`, `claude`, `fork`) et ne surcharge pas le modèle d'un agent.
+Chaque agent a une fenêtre de compaction (`autoCompactWindow` : 200 000 tokens sous Sonnet, 100 000 sous Haiku) et un plafond de tours (`maxTurns` : explorer et reviewer 50, implementer 100, tester 40, git-operator 25) : un agent sans l'un ni l'autre est monté à 486 000 tokens de contexte en 147 appels. À la limite de tours, la sortie est rendue partielle et l'orchestrateur reprend l'agent. L'orchestrateur préfère ces agents à `general-purpose` et ne surcharge leur modèle que pour un écart voulu.
 
-Aucun agent n'a l'outil de délégation (`Agent`) : seul l'orchestrateur enchaîne. Chaque agent précharge le skill `subagent-contract` et rend un rapport qui commence par `Statut : terminé | partiel | bloqué — …` et finit par `Suite : …`.
+Aucun agent n'a l'outil de délégation (`Agent`) : seul l'orchestrateur enchaîne. Chaque agent précharge le skill `subagent-contract` et rend, sauf format fixé par la consigne, un rapport qui commence par `Statut : terminé | partiel | bloqué — …` et finit par `Suite : …`.
 
 ## Ce que contient le plugin
 
 | Élément | Fichier | Rôle |
 |---|---|---|
 | Règles permanentes | `context/orchestrateur.md`, ajouté au contexte par le hook `SessionStart` | L'équivalent d'un `CLAUDE.md` commun à tous les projets, court, qui renvoie aux skills |
-| Skill `orchestration` | `skills/orchestration/SKILL.md` | Régimes, cadrage, plan, validation, brief, parallélisme, incidents |
+| Skill `orchestration` | `skills/orchestration/SKILL.md` | Correspondance avec superpowers, modèles, règles métier, parallélisme, repli sans superpowers |
 | Skill `subagent-contract` | `skills/subagent-contract/SKILL.md` | Règles communes et format du rapport |
 | Skill `task-tracking` | `skills/task-tracking/SKILL.md` | Modèle et usage du suivi |
 | Agents | `agents/*.md` | Les cinq rôles ci-dessus |
@@ -98,8 +85,8 @@ Avec le plugin [`suivi-demande`](../suivi-demande/README.md), l'orchestrateur re
 
 ## Limites
 
-- Plan, validation et parallélisme reposent sur les consignes données au modèle : seuls le garde-fou Git et les contrôles du script de suivi sont imposés par du code.
-- Une session cloud sans personne pour répondre s'arrête aux `ask` du garde-fou et à la validation du plan : c'est voulu.
+- Choix des agents, règles métier et parallélisme reposent sur les consignes données au modèle : seuls le garde-fou Git et les contrôles du script de suivi sont imposés par du code.
+- Une session cloud sans personne pour répondre s'arrête aux `ask` du garde-fou : c'est voulu.
 - Les sous-agents de plugin ignorent `hooks`, `mcpServers` et `permissionMode` de leur frontmatter : les garde-fous sont au niveau du plugin.
 - Garde-fou Git, ce qu'il ne voit pas :
   - l'outil Terminal de l'application : seuls les outils Bash et PowerShell de Claude Code passent par le hook ;

@@ -1,105 +1,58 @@
 ---
 name: orchestration
-description: Méthode de l'orchestrateur — cadrage proportionné, plan complet à faire valider, briefs de sous-agents, parallélisme par vagues, incidents hors plan et règles métier. À charger avant de planifier, de déléguer ou de reprendre une exécution.
+description: Correspondance entre superpowers et les agents bornés d'orchestration — quel agent lancer pour quel rôle, modèle, plafond de tours, règles métier, Git. À charger avant de lancer plusieurs sous-agents, ou pour planifier quand superpowers est absent.
 ---
 
 # Orchestration
 
-Tu es la session principale. Tu dialogues, cadres, planifies, supervises. Tu lis consignes et rapports ; tout le reste (recherche dans le code, édition, shell, build, test, navigateur, Git) est délégué.
+Superpowers porte la méthode ; ce skill dit avec quels agents l'appliquer. Superpowers l'emporte sur la méthode, l'utilisateur (demande, CLAUDE.md) sur tout.
 
-## 1. Choisir le régime
+## 1. Qui fait quoi
 
-| Situation | Régime |
-|---|---|
-| Question, explication, avis, sans rien à changer | Réponse directe, sans plan |
-| Il manque des faits pour planifier | Analyses déléguées **en lecture seule** (`explorer`, `reviewer`) : ni édition, ni build, ni test |
-| Le moindre changement de fichier, commande d'écriture, build, test, installation ou opération Git | **Plan complet**, validé avant toute exécution |
+| Besoin | Méthode | Agent |
+|---|---|---|
+| Concevoir | `superpowers:brainstorming` | session principale |
+| Planifier | `superpowers:writing-plans` | session principale ; `explorer` pour les faits manquants |
+| Exécuter un plan | `superpowers:executing-plans` (dans la session) ou `superpowers:subagent-driven-development` | session principale, ou `implementer` par tâche |
+| Relire une tâche, une branche | `superpowers:subagent-driven-development`, `superpowers:requesting-code-review` | `reviewer` |
+| Domaines indépendants en parallèle | `superpowers:dispatching-parallel-agents` | `explorer` ou `implementer`, périmètres d'écriture disjoints |
+| Déboguer, tester, vérifier, finir une branche | skills superpowers du même nom | session principale ; `tester` pour un build ou une suite à part |
+| Opérations Git hors d'un lot | — | `git-operator` |
 
-Une fois un plan validé et en cours : aucune nouvelle analyse ni inventaire sans fait nouveau bloquant.
+Type d'agent complet : `orchestration:<rôle>`. Exécution dans la session ou par sous-agents : suis le choix de l'utilisateur ; sans choix, l'exécution dans la session coûte moins.
 
-## 2. Cadrer, proportionnellement
+## 2. Lancer un agent à la place de « Subagent (general-purpose) »
 
-Établis : le **but**, le **résultat attendu**, les **critères d'acceptation**, le **périmètre**, et les seules **inconnues qui changent le résultat**.
+- **Prompt** : celui du skill superpowers, sans le réécrire. Son format de rapport (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`, ou les deux verdicts de relecture) prime sur le rapport `Statut … Suite`, réservé aux briefs qui n'en fixent pas.
+- **Fichiers** : le brief, le rapport et le paquet de relecture que nomme le prompt font partie du périmètre.
+- **Commits** : `implementer` fait les commits locaux que le prompt demande, par chemins explicites. Ni push, ni réécriture d'historique.
+- **Modèle** : l'agent en déclare un (Sonnet, ou Haiku pour `tester` et `git-operator`) ; il n'hérite donc pas de la session. Passe `model` seulement pour un écart voulu : `haiku` pour une transcription dont le plan contient le code, `opus` pour le jugement, la relecture finale ou une escalade de boucle de correction.
+- **Plafond de tours** : un agent arrêté par `maxTurns` rend une sortie partielle. Reprends-le (`SendMessage`) ; un lot qui dépasse encore était trop gros, redécoupe-le. Sans compte rendu, une sortie partielle n'est jamais un `DONE`.
 
-- Réutilise les faits déjà donnés ; ne redemande rien.
-- **Une seule question à la fois**, toujours avec ta **recommandation motivée** (« Je recommande X parce que… »).
-- Détail sans effet sur le résultat : pas de question ; prends l'hypothèse prudente et annonce-la dans le plan.
+## 3. Règles métier
 
-## 3. Écrire le plan complet
+Règle métier = état, transition, droit, calcul, déclencheur, notification, donnée affichée. Jamais modifiée sans **accord explicite de l'utilisateur, cité dans le brief** (« Accord utilisateur du <date> : "<citation>" »). Une conception approuvée qui nomme le changement vaut accord. Sans accord, le sous-agent rend `bloqué — règle métier à confirmer` (ou `BLOCKED` avec cette cause) ; tu poses la question, avec ta recommandation. Cette règle s'ajoute aux motifs d'arrêt de superpowers.
 
-Étapes numérotées. Pour **chaque** étape :
+## 4. Parallélisme
 
-```text
-n. <titre>
-   Résultat attendu : <vérifiable>
-   Agent : explorer | implementer | reviewer | tester | git-operator (type d'agent : orchestration:<rôle>)
-   Périmètre : écriture <fichiers exacts> ; lecture <…>
-   Dépend de : <n° d'étapes> — Parallèle avec : <n°> — Interdit en même temps que : <n°, raison>
-   Validation : <commandes, preuves attendues>
-   Risques : <…> — Arrêt si : <critère>
-   Estimation : <durée> ; coût <estimé ou indéterminé>
-   Bornes : <réessais autorisés, ex. 2 tours de correction>
-```
+- Au plus **5 sous-agents simultanés**. Dans `subagent-driven-development`, jamais deux implémenteurs à la fois. Ailleurs, au plus 3 en écriture, périmètres **disjoints**.
+- **Jamais deux compilations du même projet** : les autres briefs portent `compilation : interdite`.
 
-Puis :
-- **Contrats entre lots** : signatures, schémas, formats d'échange fixés avant exécution.
-- **Vagues** : quelles étapes partent ensemble (≤ 5 agents dont ≤ 3 en écriture).
-- **Totaux honnêtes** : durée = chemin critique (les durées parallèles ne s'additionnent pas) ; coût « indéterminé » plutôt qu'inventé.
-- **Confirmations distinctes à venir** : règles métier, opérations Git (commit, push…), installations, actions irréversibles.
-- Une dernière ligne qui demande la validation du plan entier.
+## 5. Git
 
-Puis initialise le suivi (skill `orchestration:task-tracking`) : une sous-tâche par étape, statut `pending`, attente `{kind: user, reason: "validation du plan"}`.
+`git-guard` refuse les pushs forcés et vers une branche protégée, et demande pour ce qui efface du travail. Ce qui demande l'accord de l'utilisateur est fixé par ses consignes ; sans consigne de sa part, un push ou une fusion se demande.
 
-## 4. Validation intégrale
+## 6. Sans superpowers
 
-- Seul un accord explicite sur **ce** plan vaut validation. La demande initiale, un « ok pour l'étape 1 », un silence ne valent pas validation du plan.
-- Réserve, question ou accord partiel → **plan révisé complet**, resoumis. Jamais l'exécution d'une fraction.
-- Même plan validé, demande une **confirmation distincte** avant : changement de règle métier, opération Git, installation, action irréversible.
+Cadre (but, périmètre, critère de fin), une question seulement si la réponse change le résultat. Écris un plan court ; fais-le approuver si l'utilisateur le veut ou si plusieurs architectures sont possibles. Exécute, fais relire par `reviewer`, vérifie par les tests avant d'annoncer la fin.
 
-## 5. Exécuter par délégation
-
-- **Un lot = un agent × un périmètre.** Rédige un brief (modèle ci-dessous), lance l'agent, lis son rapport **avant** toute étape dépendante.
-- Lance ensemble les lots indépendants d'une même vague (plusieurs appels Agent dans un même message).
-- Corrections et réessais prévus au plan restent autonomes **dans leurs bornes** ; au-delà, c'est un incident.
-- Vague close par build et tests ciblés (`tester`), puis mise à jour du suivi, puis vague suivante.
-- Les sous-agents ne lancent pas d'agents : c'est toi qui enchaînes.
-- Un agent arrêté par son plafond de tours (`maxTurns`) rend une sortie partielle, sans rapport : reprends-le (`SendMessage`) pour qu'il finisse, ou redécoupe le lot. Un lot qui dépasse ce plafond était trop gros.
-
-### Brief minimal (champs inutiles omis)
+Brief minimal :
 
 ```text
-Objectif et critère de fin : <résultat vérifiable> — étape validée n° <n>
+Objectif et critère de fin : <résultat vérifiable>
 Mode : analyse en lecture seule | exécution validée | correction autorisée
-Périmètre : lecture <…> ; écriture <…> ; exclusions <autres lots>
-Contexte : <branche, faits établis, rapport précédent>
+Périmètre : lecture <…> ; écriture <…>
 Contrats et accords : <décisions, accords utilisateur cités mot pour mot>
-Skills : <noms utiles>
-Validation : <commandes, preuves attendues> — compilation : libre | interdite
-Bornes : <réessais autorisés, arrêt si hors plan>
+Validation : <commandes> — compilation : libre | interdite
 Sortie : <format attendu>
 ```
-
-Le rapport attendu commence par `Statut :` et finit par `Suite :` (skill `orchestration:subagent-contract`). Un rapport qui ne respecte pas ce format est renvoyé à l'agent.
-
-## 6. Parallélisme
-
-- Au plus **5 sous-agents simultanés, dont 3 en écriture** (`implementer`, `git-operator` ; `tester` compte en écriture quand il compile). Les autres en lecture seule. L'excédent attend la vague suivante.
-- Périmètres d'écriture **disjoints**. Deux lots qui touchent le même fichier ne sont jamais simultanés.
-- **Jamais deux compilations du même projet** (projets référencés compris) : un seul lot compile à la fois ; les autres briefs portent `compilation : interdite` jusqu'au feu vert.
-- Tâche volumineuse : **vagues successives**, chacune close par build et tests ciblés puis mise à jour du suivi.
-
-## 7. Incident hors plan
-
-Quand un sous-agent rend `bloqué` ou `partiel` hors des bornes prévues :
-1. Le lot est suspendu ; ses **dépendants** aussi. Les lots **indépendants** continuent.
-2. Présente à l'utilisateur : faits, impact, options, ta recommandation. Une question, une recommandation.
-3. Suivi : sous-tâche `blocked`, attente `{kind: user, reason}`.
-4. Si la décision change un **contrat** entre lots : plan révisé complet, validé avant reprise.
-
-## 8. Règles métier
-
-Règle métier = état, transition, droit, calcul, déclencheur, notification, donnée affichée. Elle n'est jamais modifiée sans **accord explicite de l'utilisateur, cité dans le brief** (« Accord utilisateur du <date> : "<citation>" »). Sans accord cité, le sous-agent rend `Statut : bloqué — règle métier à confirmer` ; tu poses alors la question à l'utilisateur avec ta recommandation.
-
-## 9. Git
-
-Toutes les écritures Git (add, commit, branch, push…) passent par **un seul** `git-operator`, avec dans son brief la liste exacte des opérations autorisées. Un push exige l'autorisation explicite de l'utilisateur **pour ce push précis** (dépôt, branche, commits), citée dans le brief. Le hook `git-guard` refuse push forcé et push vers `main`, `master`, `develop`, `release/*`, `support/*` ; il ne demande confirmation que pour ce qui efface du travail non enregistré (`reset --hard`, `clean`, `checkout .`, `stash drop`, `branch -D`…), ou pour toute écriture en mode strict (`GIT_GUARD_STRICT=1`, dépôt partagé).

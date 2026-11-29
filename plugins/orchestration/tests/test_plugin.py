@@ -75,6 +75,27 @@ class Agents(unittest.TestCase):
                 champs, _ = frontmatter(os.path.join(dossier, nom + ".md"))
                 self.assertEqual((champs.get("autoCompactWindow"), champs.get("maxTurns")), attendu)
 
+    def test_format_de_la_consigne_prime(self):
+        # Les prompts superpowers fixent leur propre rapport (DONE, BLOCKED…) : l'agent ne doit pas imposer le sien.
+        for nom in OUTILS_PERMIS:
+            with self.subTest(agent=nom):
+                _, texte = frontmatter(os.path.join(RACINE, "agents", nom + ".md"))
+                self.assertIn("Si la consigne fixe un format de rapport", texte)
+                self.assertNotIn("Rapport (obligatoire)", texte)
+
+    def test_implementer_peut_commiter_sans_pousser(self):
+        _, texte = frontmatter(os.path.join(RACINE, "agents", "implementer.md"))
+        self.assertIn("`git commit` local, rien d'autre (ni push", texte)
+
+    def test_aucune_validation_de_plan_imposee(self):
+        # Contredirait l'exécution continue de superpowers.
+        for rel in ("context/orchestrateur.md", "skills/orchestration/SKILL.md"):
+            with self.subTest(fichier=rel), open(os.path.join(RACINE, *rel.split("/")), encoding="utf-8") as f:
+                texte = f.read()
+                self.assertNotIn("même minime", texte)
+                self.assertNotIn("validation du plan entier", texte)
+                self.assertIn("superpowers", texte)
+
 
 class Hooks(unittest.TestCase):
     def test_declarations(self):
@@ -115,8 +136,8 @@ class Hooks(unittest.TestCase):
     def test_contexte_de_session(self):
         code, texte = self.contexte(ORCHESTRATION_DISABLED="")
         self.assertEqual(code, 0)
-        self.assertIn("Tu es l'orchestrateur", texte)
-        self.assertIn("ne lance pas d'agent générique (`general-purpose`, `claude`, `fork`)", texte)
+        self.assertIn("La méthode vient de superpowers", texte)
+        self.assertIn("jamais modifiée sans accord explicite", texte)
         self.assertNotIn("@RACINE@", texte)
         self.assertIn("/scripts/task-state.py", texte)
 

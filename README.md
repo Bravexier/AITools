@@ -9,7 +9,7 @@ Ce dépôt est un marketplace : `.claude-plugin/marketplace.json` liste les plug
 | Plugin | Rôle |
 | --- | --- |
 | [`suivi-demande`](plugins/suivi-demande/README.md) | Suit chaque demande : but, étapes, sous-tâches, temps, agents. Dans une page publiée, en local comme en cloud. |
-| [`orchestration`](plugins/orchestration/README.md) | Travail à plusieurs agents : plan complet validé avant exécution, sous-agents bornés, Git protégé, suivi pondéré (`/task-status`). |
+| [`orchestration`](plugins/orchestration/README.md) | Agents bornés pour appliquer la méthode de superpowers, Git protégé, règles métier sous accord, suivi pondéré (`/task-status`). |
 
 ## Installer un plugin
 

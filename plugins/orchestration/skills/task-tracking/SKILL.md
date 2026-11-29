@@ -5,6 +5,8 @@ description: Tenir le suivi de la tâche orchestrée dans .claude/state/sessions
 
 # Suivi de tâche
 
+Facultatif : à tenir seulement si l'utilisateur le demande. Pendant un plan superpowers, le registre `progress.md` fait foi.
+
 L'état de chaque session vit dans `.claude/state/sessions/<session>/task.json` du projet. Il n'est jamais édité à la main : seul le script l'écrit, sous verrou, avec contrôle de révision.
 
 ```bash
