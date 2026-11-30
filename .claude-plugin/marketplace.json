@@ -20,6 +20,11 @@
       "description": "Organisation des agents et des skills : format commun, contrôle des écarts, carte HTML, hook « seule commande permise »."
     },
     {
+      "name": "consommation",
+      "source": "./plugins/consommation",
+      "description": "Mesure des jetons depuis les journaux locaux de Claude Code : par modèle, session, sous-agent, réécriture de cache, et base d'une session."
+    },
+    {
       "name": "orchestration",
       "source": "./plugins/orchestration",
       "description": "Travail à plusieurs agents : orchestrateur qui fait valider un plan complet, sous-agents bornés, Git protégé par le plugin git-guard, suivi de tâche pondéré et versionné."
