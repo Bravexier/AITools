@@ -210,6 +210,98 @@ class Analyse(unittest.TestCase):
         self.assertEqual(self.d("git status '"), None)
 
 
+class PushForceAvecBail(unittest.TestCase):
+    """--force-with-lease : permis sur une branche née dans ce dépôt local (celle de l'agent), refusé partout ailleurs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dossier = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.dossier.cleanup)
+        cls.depot = os.path.join(cls.dossier.name, "local")
+        distant = os.path.join(cls.dossier.name, "distant")
+        cls.git(cls.dossier.name, "init", "-q", "-b", "dev", distant)
+        cls.git(distant, "commit", "-q", "--allow-empty", "-m", "x")
+        for branche in ("master", "develop", "release/1", "feature/autrui", "feature/autrui2", "feature/jamais-prise"):
+            cls.git(distant, "branch", branche)
+        cls.git(cls.dossier.name, "clone", "-q", distant, cls.depot)
+        cls.git(cls.depot, "switch", "-q", "-c", "feature/a", "origin/dev")
+        cls.git(cls.depot, "branch", "feature/avant")
+        cls.git(cls.depot, "branch", "-m", "feature/avant", "feature/renommee")
+        cls.git(cls.depot, "checkout", "-q", "feature/autrui")  # récupérée (suivi automatique)
+        cls.git(cls.depot, "checkout", "-q", "-b", "feature/autrui2", "origin/feature/autrui2")  # récupérée (nommée)
+        cls.git(cls.depot, "branch", "release/2", "origin/dev")  # protégée, même née ici
+        cls.arbre = os.path.join(cls.dossier.name, "arbre")
+        cls.git(cls.depot, "worktree", "add", "-q", "-b", "feature/worktree", cls.arbre, "origin/dev")
+        cls.git(cls.depot, "switch", "-q", "dev")
+
+    @staticmethod
+    def git(dossier, *args):
+        subprocess.run(["git", "-C", dossier, "-c", "user.name=x", "-c", "user.email=x@x", *args],
+                       check=True, capture_output=True)
+
+    def d(self, commande, cwd=None, shell="posix"):
+        decision = git_guard.decider(commande, cwd or self.depot, shell, strict=False)
+        return decision[0] if decision else None
+
+    def verifier(self, commandes, attendu):
+        for commande in commandes:
+            with self.subTest(commande=commande):
+                self.assertEqual(self.d(commande), attendu)
+
+    def test_branche_nee_ici(self):
+        self.verifier(["git push --force-with-lease origin feature/a", "git push -u --force-with-lease origin feature/a",
+                       "git push origin feature/a --force-with-lease",
+                       "git push --force-with-lease --force-if-includes origin feature/a",
+                       "git push --force-with-lease=feature/a:abc123 origin feature/a",
+                       "git push --force-with-lease origin feature/a:feature/a",
+                       "git push --force-with-lease origin refs/heads/feature/a:refs/heads/feature/a",
+                       "git push --force-with-lease origin feature/renommee",
+                       "cd ailleurs && git fetch -q && rtk git push --force-with-lease origin feature/a",
+                       "git push --force-with-lease origin feature/worktree"], None)
+        self.assertIsNone(self.d("git push --force-with-lease origin feature/a", cwd=self.arbre), "depuis un autre worktree")
+        self.assertIsNone(self.d(f"git -C '{self.arbre}' push --force-with-lease origin feature/worktree", cwd=self.dossier.name))
+        self.assertIsNone(self.d("git push --force-with-lease origin feature/a", shell="powershell"))
+
+    def test_branches_protegees(self):
+        self.verifier(["git push --force-with-lease origin " + b
+                       for b in ("dev", "main", "master", "develop", "release/1", "release/2", "support/1", "refs/heads/dev", "DEV",
+                                 "feature/a:dev", "HEAD:master", "feature/a:refs/heads/dev")], "deny")
+
+    def test_branche_d_autrui(self):
+        self.verifier(["git push --force-with-lease origin " + b
+                       for b in ("feature/autrui", "feature/autrui2", "feature/jamais-prise", "feature/inconnue",
+                                 "feature/a:feature/autrui", "feature/a:feature/renommee")], "deny")
+
+    def test_branche_non_nommee_ou_plusieurs(self):
+        self.verifier(["git push --force-with-lease", "git push --force-with-lease origin",
+                       "git push --force-with-lease origin HEAD", "git push --force-with-lease origin HEAD:feature/a",
+                       "git push --force-with-lease origin feature/a feature/renommee",
+                       "git push --force-with-lease origin $(git branch --show-current)",
+                       "git push --force-with-lease --tags origin feature/a",
+                       "git push --force-with-lease --tag origin feature/a", "git push --force-with-lease --forc origin feature/a",
+                       "git push --force-with-lease --delete origin feature/a", "git push --force-with-lease origin :feature/a",
+                       "git -c push.followTags=true push --force-with-lease origin feature/a",
+                       "git push --force-with-lease --prune origin feature/a",
+                       "git push --force-with-lease origin tag v1", "git push --force-with-lease origin 'feature/*'",
+                       "git push --force-with-lease --all origin", "git push --force-with-lease --mirror origin"], "deny")
+
+    def test_force_sans_bail_reste_refuse(self):
+        self.verifier(["git push --force origin feature/a", "git push -f origin feature/a", "git push origin +feature/a",
+                       "git push --force-with-lease --force origin feature/a",
+                       "git push -f --force-with-lease origin feature/a",
+                       "git push --force-with-lease origin +feature/a",
+                       "git push --force-if-includes origin feature/a"], "deny")
+
+    def test_hors_depot_et_reflog_absent(self):
+        self.assertEqual(self.d("git push --force-with-lease origin feature/a", cwd=self.dossier.name), "deny")
+        self.git(self.depot, "branch", "feature/sans-reflog", "origin/dev")
+        self.git(self.depot, "reflog", "expire", "--expire=all", "refs/heads/feature/sans-reflog")
+        self.assertEqual(self.d("git push --force-with-lease origin feature/sans-reflog"), "deny")
+
+    def test_mode_strict_demande(self):
+        self.assertEqual(git_guard.decider("git push --force-with-lease origin feature/a", self.depot, strict=True)[0], "ask")
+
+
 class ModeStrict(unittest.TestCase):
     """GIT_GUARD_STRICT=1, pour un dépôt partagé : toute écriture Git est demandée."""
 
