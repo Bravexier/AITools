@@ -10,6 +10,11 @@
       "description": "Suivi de la demande en cours : but, étapes, sous-tâches, temps de travail, reste estimé et agents, dans une page publiée, en local comme en cloud."
     },
     {
+      "name": "git-guard",
+      "source": "./plugins/git-guard",
+      "description": "Garde-fou Git : refuse les pushs forcés ou vers une branche protégée, demande avant ce qui efface du travail. Claude Code et Copilot."
+    },
+    {
       "name": "orchestration",
       "source": "./plugins/orchestration",
       "description": "Travail à plusieurs agents : orchestrateur qui fait valider un plan complet, sous-agents bornés, Git protégé par hook, suivi de tâche pondéré et versionné."

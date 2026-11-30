@@ -1,6 +1,6 @@
 # AITools
 
-Plugins Claude Code utiles dans tous les projets, en sessions cloud comme en sessions locales.
+Petits outils utiles dans tous les projets, en sessions cloud comme en sessions locales. Ce sont des plugins Claude Code ; ceux qui le peuvent servent aussi avec Copilot : un cœur sans rien de propre à un harnais, et un adaptateur mince par harnais.
 
 Ce dépôt est un marketplace : `.claude-plugin/marketplace.json` liste les plugins rangés sous `plugins/`.
 
@@ -9,6 +9,7 @@ Ce dépôt est un marketplace : `.claude-plugin/marketplace.json` liste les plug
 | Plugin | Rôle |
 | --- | --- |
 | [`suivi-demande`](plugins/suivi-demande/README.md) | Suit chaque demande : but, étapes, sous-tâches, temps, agents. Dans une page publiée, en local comme en cloud. |
+| [`git-guard`](plugins/git-guard/README.md) | Refuse les pushs forcés ou vers une branche protégée, demande avant d'effacer du travail. Claude Code et Copilot. |
 | [`orchestration`](plugins/orchestration/README.md) | Agents bornés pour appliquer la méthode de superpowers, Git protégé, règles métier sous accord, suivi pondéré (`/task-status`). |
 
 ## Installer un plugin
@@ -43,7 +44,7 @@ Dans les réglages de l'environnement cloud, le script de démarrage installe le
 #!/bin/bash
 # Plugins Claude Code du marketplace Bravexier/AITools, pour toutes les sessions.
 if command -v claude >/dev/null 2>&1; then
-  for plugin in suivi-demande orchestration; do
+  for plugin in suivi-demande git-guard orchestration; do
     claude plugin install "$plugin" --marketplace Bravexier/AITools --scope user || true
   done
 fi
