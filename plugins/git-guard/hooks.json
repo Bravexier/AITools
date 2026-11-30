@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "bash|powershell",
+        "bash": "sh \"${PLUGIN_ROOT}/scripts/py.sh\" \"${PLUGIN_ROOT}/hooks/copilot.py\"; exit 0",
+        "powershell": "python \"${PLUGIN_ROOT}/hooks/copilot.py\"; exit 0",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}
