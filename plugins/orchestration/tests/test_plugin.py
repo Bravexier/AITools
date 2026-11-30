@@ -97,6 +97,56 @@ class Agents(unittest.TestCase):
                 self.assertIn("superpowers", texte)
 
 
+class Copilot(unittest.TestCase):
+    """Le côté Copilot du plugin : agents générés, manifeste à part."""
+
+    def agents(self):
+        dossier = os.path.join(RACINE, "copilot", "agents")
+        for nom in sorted(os.listdir(dossier)):
+            with open(os.path.join(dossier, nom), encoding="utf-8") as f:
+                yield nom, f.read()
+
+    def test_agents_a_jour(self):
+        sortie = subprocess.run([sys.executable, os.path.join(RACINE, "scripts", "agents-copilot.py"), "--verifier"],
+                                capture_output=True, text=True, encoding="utf-8", timeout=20, env={**os.environ, "PYTHONUTF8": "1"})
+        self.assertEqual((sortie.returncode, sortie.stdout), (0, ""))
+
+    def test_outils_equivalents_sans_delegation(self):
+        # Sans `tools`, Copilot donne tous les outils ; `agent` permettrait de déléguer.
+        attendus = {"explorer": "['read', 'search']", "implementer": "['read', 'search', 'edit', 'execute']",
+                    "reviewer": "['read', 'search', 'execute']", "tester": "['read', 'search', 'execute']",
+                    "git-operator": "['read', 'execute']"}
+        vus = {}
+        for nom, texte in self.agents():
+            entete = re.match(r"^---\n(.*?)\n---\n", texte, re.S).group(1)
+            champs = dict(ligne.split(": ", 1) for ligne in entete.splitlines())
+            self.assertEqual(set(champs), {"name", "description", "tools"}, nom)
+            self.assertEqual(nom, champs["name"] + ".agent.md")
+            vus[champs["name"][len("orchestration-"):]] = champs["tools"]
+        self.assertEqual(vus, attendus)
+
+    def test_contrat_recopie_et_taille(self):
+        for nom, texte in self.agents():
+            with self.subTest(agent=nom):
+                self.assertLess(len(texte), 30000)  # limite documentée de Copilot
+                self.assertIn("**Le brief borne tout.**", texte)
+                self.assertIn("Statut : terminé | partiel | bloqué", texte)
+                self.assertNotIn("Bash", texte)
+
+    def test_manifeste(self):
+        lus = []
+        for chemin in (("plugin.json",), (".claude-plugin", "plugin.json")):
+            with open(os.path.join(RACINE, *chemin), encoding="utf-8") as f:
+                lus.append(json.load(f))
+        copilot, claude = lus
+        self.assertEqual((copilot["name"], copilot["version"]), (claude["name"], claude["version"]))
+        for champ in ("agents", "skills", "hooks"):
+            self.assertTrue(os.path.exists(os.path.join(RACINE, copilot[champ])), champ)
+        # Sans ce fichier vide, Copilot chargerait hooks/hooks.json, écrit pour Claude Code.
+        with open(os.path.join(RACINE, copilot["hooks"]), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["hooks"], {})
+
+
 class Hooks(unittest.TestCase):
     def test_declarations(self):
         with open(os.path.join(RACINE, "hooks", "hooks.json"), encoding="utf-8") as f:

@@ -48,6 +48,28 @@ Il vit dans le plugin [`git-guard`](../git-guard/README.md), déclaré en dépen
 claude plugin install git-guard@aitools
 ```
 
+## Copilot : écrit d'après la documentation, pas encore essayé
+
+| Élément | Rôle |
+|---|---|
+| `plugin.json` | Manifeste lu par Copilot à la place de celui de Claude Code |
+| `copilot/agents/*.agent.md` | Les cinq agents, **générés** : ne pas les modifier à la main |
+| `copilot/skills/orchestration` | Qui lancer et quel brief donner, sans superpowers |
+| `copilot/hooks.json` | Vide, pour que Copilot ne charge pas les hooks de Claude Code |
+
+Après un changement dans `agents/` ou `subagent-contract` :
+
+```bash
+python3 plugins/orchestration/scripts/agents-copilot.py
+```
+
+- Pas de modèle, d'effort ni de plafond de tours : ces champs de Claude Code n'y valent rien, l'agent prend le modèle choisi dans Copilot. Ni suivi de tâche, ni règles ajoutées à chaque session.
+- `reviewer` et `tester` n'ont pas l'outil d'édition, mais leur terminal peut écrire : là, seule la consigne les retient.
+- `git-guard` n'est pas installé avec : l'installer aussi.
+- Installer dans VS Code : commande « Chat: Install Plugin from Source ». Si les plugins y sont interdits, copier les `.agent.md` dans `.github/agents/` du projet.
+- À vérifier : VS Code suit-il les chemins `agents` et `skills` de `plugin.json` ? Les cinq agents `orchestration-…` doivent apparaître dans la liste des agents.
+- Sources, lues le 30 novembre 2026 : [agents de Copilot](https://docs.github.com/en/copilot/reference/custom-agents-configuration), [plugins de Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference), [agents dans VS Code](https://code.visualstudio.com/docs/copilot/customization/custom-agents).
+
 ## Suivi de tâche
 
 État de chaque session dans `.claude/state/sessions/<session>/task.json` du projet (à ignorer dans Git si besoin ; `/task-status` n'affiche que la tâche de la session où on le tape). L'ancien `.claude/state/task.json` sert encore quand aucun identifiant de session n'est connu ; `--file` force un chemin. Un nouvel identifiant de session (`/clear`, `--fork-session`) ouvre un suivi vide ; l'ancien reste lisible avec `--session <ancien>`. L'état contient la tâche maître, sous-tâches pondérées avec parent et dépendances, attente typée (`user|agents|external`), agents déclarés. Progression globale = moyenne pondérée **des seules feuilles** ; `pending` = 0, `done` = 100 ; la tâche ne passe `done` que si tout est fini, sans agent actif ni attente. Toute écriture exige `--expected-revision` : une révision périmée est rejetée (code 3), à relire et réconcilier. Détails : [`skills/task-tracking/SKILL.md`](skills/task-tracking/SKILL.md).

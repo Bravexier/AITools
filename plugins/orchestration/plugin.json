@@ -1,0 +1,9 @@
+{
+  "name": "orchestration",
+  "version": "2.2.0",
+  "description": "Agents bornés pour Copilot (explorer, implementer, reviewer, tester, git-operator) : périmètre d'écriture par brief, règles métier sous accord.",
+  "license": "MIT",
+  "agents": "copilot/agents",
+  "skills": "copilot/skills",
+  "hooks": "copilot/hooks.json"
+}
