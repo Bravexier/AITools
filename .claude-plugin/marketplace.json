@@ -15,6 +15,11 @@
       "description": "Garde-fou Git : refuse les pushs forcés ou vers une branche protégée, demande avant ce qui efface du travail. Claude Code et Copilot."
     },
     {
+      "name": "organisation",
+      "source": "./plugins/organisation",
+      "description": "Organisation des agents et des skills : format commun, contrôle des écarts, carte HTML, hook « seule commande permise »."
+    },
+    {
       "name": "orchestration",
       "source": "./plugins/orchestration",
       "description": "Travail à plusieurs agents : orchestrateur qui fait valider un plan complet, sous-agents bornés, Git protégé par le plugin git-guard, suivi de tâche pondéré et versionné."

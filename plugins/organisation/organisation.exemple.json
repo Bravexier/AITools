@@ -1,0 +1,33 @@
+{
+  "titre": "Organisation",
+  "configuration": "~/.claude",
+  "travail": "~/travail",
+  "index": "CLAUDE.md",
+  "ignores": [
+    "synced"
+  ],
+  "importes": [
+    "find-skills"
+  ],
+  "rendus": [
+    "site-methode"
+  ],
+  "hors_controle": [],
+  "domaines": [
+    {
+      "nom": "Site",
+      "agents": "site",
+      "prefixes": [
+        "site-"
+      ],
+      "dossier": "Site"
+    },
+    {
+      "nom": "Commun",
+      "agents": "commun",
+      "prefixes": [
+        "find-"
+      ]
+    }
+  ]
+}
