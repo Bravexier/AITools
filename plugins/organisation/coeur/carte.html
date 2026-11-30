@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organisation</title>
+<style>
+:root{--bg:#eef2f3;--surface:#fbfdfd;--fg:#16262b;--muted:#52666d;--line:#c5d1d4;--accent:#0b6b78;--soft:#dcebec;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#10191c;--surface:#18252a;--fg:#e3edef;--muted:#9bb0b6;--line:#33464c;--accent:#5cc3d0;--soft:#1f363c}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:28px 16px 60px;display:grid;gap:18px}
+main>*,.rang>*{min-width:0}h1,h2,h3,p{margin:0}h1{font-size:28px}h2{font-size:17px}h3{font-size:13px;font-weight:500;color:var(--muted);margin-bottom:8px}
+.muted{color:var(--muted)}code,button{font:12.5px ui-monospace,Consolas,monospace}
+input{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:inherit;width:min(280px,100%);box-sizing:border-box}
+#detail{position:sticky;top:0;background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:12px 16px}
+.rang{display:grid;grid-template-columns:200px 1.4fr 1fr;gap:10px 26px;padding:18px 0;border-top:1px solid var(--line)}
+.puces{display:flex;flex-wrap:wrap;gap:6px}
+button{padding:4px 9px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:inherit;cursor:pointer;overflow-wrap:anywhere;text-align:left}
+button.sk{background:var(--soft)}button.lie{background:var(--accent);border-color:var(--accent);color:var(--bg)}button.terne{opacity:.35}
+button:hover{border-color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:800px){.rang{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1></h1><p class="muted" id="resume"></p>
+<input id="q" type="search" placeholder="Chercher un agent ou un skill" aria-label="Chercher un agent ou un skill">
+<div id="detail" aria-live="polite"></div><div id="rangs"></div>
+</main><script>
+const D=/*DONNEES*/null,$=s=>document.querySelector(s),E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+document.title=$("h1").textContent=D.titre;
+const n=k=>D.domaines.reduce((s,d)=>s+d[k].length,0),plu=(x,m)=>`${x} ${m}${x>1?"s":""}`;
+$("#resume").textContent=`${plu(n("agents"),"agent")}, ${plu(n("skills"),"skill")}, ${plu(D.domaines.length,"domaine")}.`;
+const P=[],AIDE="Choisis un agent ou un skill : son rôle s'affiche et ses liens s'allument.";let cour=null;
+function choisir(x){cour=cour===x?null:x;const d=$("#detail");d.textContent="";
+ P.forEach(y=>y.b.classList.toggle("lie",!!cour&&(y===cour||(cour.sk?!y.sk&&y.o.skills.includes(cour.o.nom):y.sk&&cour.o.skills.includes(y.o.nom)))));
+ if(!cour){d.append(E("span","muted",AIDE));return}
+ const o=cour.o;d.append(E("strong","",o.nom));
+ d.append(E("div","",cour.sk?(o.agents.length?"Préchargé par "+o.agents.join(", ")+".":"Chargé à la demande."):o.role));
+ if(!cour.sk)d.append(E("div","muted",`${o.modele||"modèle hérité"}, effort ${o.effort||"par défaut"}. Skills préchargés : ${o.skills.join(", ")||"aucun"}.`))}
+for(const d of D.domaines){const r=E("div","rang"),t=E("div");t.append(E("h2","",d.nom),E("code","muted",d.dossier));r.append(t);
+ for(const[k,lib,sk]of[["agents","agent",0],["skills","skill",1]]){const c=E("div"),p=E("div","puces");c.append(E("h3","",d[k].length?plu(d[k].length,lib):`Aucun ${lib}`));
+  d[k].forEach(o=>{const b=E("button",sk?"sk":"",o.nom),x={b,o,sk};b.type="button";b.onclick=()=>choisir(x);P.push(x);p.append(b)});c.append(p);r.append(c)}
+ $("#rangs").append(r)}
+$("#detail").append(E("span","muted",AIDE));
+$("#q").oninput=e=>{const q=e.target.value.trim().toLowerCase();P.forEach(x=>x.b.classList.toggle("terne",!!q&&!(x.o.nom+" "+(x.o.role||"")).toLowerCase().includes(q)))};
+</script></body></html>

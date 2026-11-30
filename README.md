@@ -10,6 +10,7 @@ Ce dépôt est un marketplace : `.claude-plugin/marketplace.json` liste les plug
 | --- | --- |
 | [`suivi-demande`](plugins/suivi-demande/README.md) | Suit chaque demande : but, étapes, sous-tâches, temps, agents. Dans une page publiée, en local comme en cloud. |
 | [`git-guard`](plugins/git-guard/README.md) | Refuse les pushs forcés ou vers une branche protégée, demande avant d'effacer du travail. Claude Code et Copilot. |
+| [`organisation`](plugins/organisation/README.md) | Agents au même format, contrôle des écarts, carte HTML, hook « seule commande permise ». |
 | [`orchestration`](plugins/orchestration/README.md) | Agents bornés pour appliquer la méthode de superpowers, Git protégé, règles métier sous accord, suivi pondéré (`/task-status`). Agents aussi pour Copilot. |
 
 ## Installer un plugin
