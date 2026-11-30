@@ -11,9 +11,11 @@ redirections, et les programmes qui lancent du code (`cmd /c`, `bash -c`,
 `rtk` (outil de réécriture de sorties) est transparent dans les deux shells : `rtk git …`, `rtk run -c "…"`.
 Depuis un shell posix, `cmd`, `pwsh` et `powershell` sont analysés comme sous PowerShell.
 
-- `deny` : push forcé (`--force`, `-f`, `--force-with-lease`, `+refspec`,
-  `--mirror`), push groupé (`--all`, `--branches`) ou vers une branche protégée
-  (main, master, develop, release/*, support/*).
+- `deny` : push forcé (`--force`, `-f`, `+refspec`, `--mirror`), push groupé
+  (`--all`, `--branches`) ou vers une branche protégée (main, master, develop,
+  release/*, support/*). `--force-with-lease` est permis sur une seule branche,
+  nommée, non protégée (dev comprise ici), créée dans ce dépôt local et non
+  récupérée du distant (lu dans son reflog) ; refusé sinon.
 - `ask` : ce qui efface du travail non enregistré ou une branche, sans retour
   simple : `reset --hard`, `clean` (hors `--dry-run`), `checkout` et `switch`
   forcés (`--force`, `--discard-changes`), `checkout` ou `restore` de tout
@@ -46,6 +48,11 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 Decision = Optional[Tuple[str, str]]  # (ask|deny, raison) ou None
 
 PROTEGEES = re.compile(r"^(main|master|develop|release/.+|support/.+)$")
+# Jamais de push forcé vers ces branches, même avec bail ; un push ordinaire vers dev reste permis.
+SANS_BAIL = re.compile(PROTEGEES.pattern[:-2] + r"|dev)$", re.IGNORECASE)
+# Seules options admises à côté de --force-with-lease (Git accepte des abréviations : liste fermée).
+OPTIONS_AVEC_BAIL = {"--force-with-lease", "--force-if-includes", "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose",
+                     "--progress", "--no-progress", "--porcelain", "-n", "--dry-run", "--atomic"}
 SEPARATEURS = {";", "&&", "||", "|", "&", "|&", "\n", "(", ")", ";;", "&;"}
 ENVELOPPES = {"sudo", "env", "command", "nohup", "time", "exec", "nice", "builtin", "xargs"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
@@ -785,7 +792,50 @@ def cible(refspec: str) -> str:
     return destination
 
 
+def nee_ici(branche: str, dossier: str) -> bool:
+    """La branche a été créée dans ce dépôt local, et non récupérée du distant : plus ancienne entrée de son reflog."""
+    try:
+        sortie = subprocess.run(
+            ["git", "-C", dossier, "reflog", "show", "--format=%gs", "refs/heads/" + branche, "--"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3,
+        )
+    except Exception:
+        return False
+    lignes = sortie.stdout.strip().splitlines()
+    if sortie.returncode != 0 or not lignes:
+        return False
+    origine = re.match(r"branch: Created from (.+)$", lignes[-1])
+    if origine:
+        return not origine.group(1).endswith("/" + branche)
+    return bool(re.match(r"Branch: renamed \S+ to refs/heads/" + re.escape(branche) + "$", lignes[-1]))
+
+
+def analyser_push_avec_bail(args: List[str], globales: List[str], cwd: str) -> Decision:
+    """`--force-with-lease` : None (permis) sur une branche nommée née ici, `deny` partout ailleurs."""
+    refus = "push --force-with-lease interdit : "
+    for arg in args:
+        if arg.startswith("-") and arg.split("=", 1)[0] not in OPTIONS_AVEC_BAIL:
+            return "deny", refus + f"option {arg} non admise avec lui"
+    if globales[::2] != ["-C"] * (len(globales) // 2):
+        return "deny", refus + "seule l'option globale -C est admise avec lui"
+    refspecs = positionnels(args)[1:]
+    if len(refspecs) != 1:
+        return "deny", refus + "nommer une seule branche (git push --force-with-lease origin <branche>)"
+    source, _, destination = refspecs[0].partition(":")
+    source, branche = cible(source), cible(destination or source)
+    if SANS_BAIL.match(branche):
+        return "deny", refus + f"branche protégée {branche}"
+    if source != branche or branche == "HEAD" or not re.fullmatch(r"[\w./-]+", branche):
+        return "deny", refus + "nommer la branche, la même en local et sur le distant"
+    if not nee_ici(branche, repertoire(globales, cwd)):
+        return "deny", refus + (f"{branche} n'a pas été créée dans ce dépôt local "
+                                "(dans un autre dossier : git -C <dossier> push …)")
+    return None
+
+
 def analyser_push(args: List[str], globales: List[str], cwd: str) -> Decision:
+    if a_option(args, ["--force-with-lease"]) and not a_option(args, ["--force", "--mirror", "--all", "--branches"]):
+        return analyser_push_avec_bail(args, globales, cwd)
     if a_option(args, ["--force", "--force-with-lease", "--force-if-includes"], "f"):
         return "deny", "push forcé interdit"
     if a_option(args, ["--mirror"]):

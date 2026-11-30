@@ -19,9 +19,11 @@ Le hook analyse toute la commande : enchaînements `;`, `&&`, `||`, `|`, `&`, re
 
 | Décision | Commandes |
 |---|---|
-| `deny` | push forcé (`--force`, `-f`, `--force-with-lease`, `+refspec`, `--mirror`), push groupé (`--all`), push vers `main`, `master`, `develop`, `release/*`, `support/*` — y compris `HEAD:main`, `--delete main`, et un push implicite depuis une de ces branches |
+| `deny` | push forcé (`--force`, `-f`, `+refspec`, `--mirror`, et `--force-with-lease` hors du cas ci-dessous), push groupé (`--all`), push vers `main`, `master`, `develop`, `release/*`, `support/*` — y compris `HEAD:main`, `--delete main`, et un push implicite depuis une de ces branches |
 | `ask` | ce qui efface du travail non enregistré ou une branche, sans retour simple : `reset --hard`, `clean` (hors `--dry-run`), `checkout` et `switch` forcés (`--force`, `--discard-changes`), `checkout` ou `restore` de tout l'arbre (`.`, `:/`, `*`), `stash drop`, `stash clear`, `branch -D` ; pour l'outil PowerShell, une commande trop imbriquée pour être analysée (au-delà de 100 groupements imbriqués, la partie trop profonde n'est pas analysée ; un refus trouvé ailleurs l'emporte) |
 | aucune | tout le reste : les lectures (`status`, `log`, `diff`, `fetch`, `show`…) et les écritures courantes (add, commit, rebase, merge, pull, checkout d'une branche ou de fichiers nommés, push vers une branche non protégée…), qu'une demande par commande arrêtait sans rien protéger ; entrée invalide, erreur interne |
+
+`git push --force-with-lease origin <branche>` est permis quand la branche est nommée, seule, la même en local et sur le distant, hors de `dev` et des branches protégées, et créée dans ce dépôt local (plus ancienne entrée de son reflog), pas récupérée du distant. Une branche d'autrui, un nom absent (`HEAD`, push implicite), plusieurs branches ou une autre option qui change la portée (`--tags`, `--delete`…) : refus.
 
 Mode strict, pour un dépôt partagé : `GIT_GUARD_STRICT=1` dans l'environnement (ou dans `env` d'un `.claude/settings.json` de projet) fait demander toute écriture Git : commit, push, rebase, merge, pull, checkout, switch, add, rm, mv, stash (hors `list`/`show`), création ou suppression de tag ou de branche, `config` et `remote` en écriture. Les refus ne changent pas.
 
@@ -53,6 +55,7 @@ Les hooks d'un même événement tournent en parallèle : git-guard lit la comma
 - Prudence :
   - une branche calculée (`git push origin $(…)`, `$branche`) est supposée non protégée : pas de refus ;
   - refus possibles à tort : le texte des commentaires est analysé, une chaîne non fermée est lue comme du code, ce qui suit `--%` est découpé, un bloc `{ }` est analysé même s'il n'est jamais exécuté (`function f { … }`, `if ($false) { … }`), une here-string se ferme dès un `'@` précédé d'espaces, un backtick suivi de CRLF est lu des deux façons (PowerShell 5.1 finit l'instruction, PowerShell 7 peut continuer la ligne) et la décision la plus sévère l'emporte ;
+  - `--force-with-lease` : le reflog est lu dans le dossier de la session (ou de `git -C`) ; après un `cd` vers un autre dépôt, utiliser `git -C <dossier>` ;
   - heredocs de Bash : leur contenu est analysé comme des commandes ; une ligne du texte qui commence par une commande Git surveillée (`git push --force`, `git reset --hard`…) est refusée ou demandée à tort.
 
 ## Contrôler
