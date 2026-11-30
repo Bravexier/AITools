@@ -101,11 +101,18 @@ class Hooks(unittest.TestCase):
     def test_declarations(self):
         with open(os.path.join(RACINE, "hooks", "hooks.json"), encoding="utf-8") as f:
             hooks = json.load(f)["hooks"]
-        self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Bash|PowerShell")
-        for evenement in ("SessionStart", "PreToolUse", "SubagentStart", "SubagentStop"):
+        for evenement in ("SessionStart", "SubagentStart", "SubagentStop"):
             commande = hooks[evenement][0]["hooks"][0]["command"]
             for chemin in re.findall(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^"]+)"', commande):
                 self.assertTrue(os.path.exists(os.path.join(RACINE, chemin)), chemin)
+
+    def test_garde_fou_git_en_dependance(self):
+        # Sans la dépendance, une installation neuve (session cloud) n'aurait plus de garde-fou Git.
+        with open(os.path.join(RACINE, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["dependencies"], ["git-guard"])
+        with open(os.path.join(RACINE, "..", "..", ".claude-plugin", "marketplace.json"), encoding="utf-8") as f:
+            self.assertIn("git-guard", [p["name"] for p in json.load(f)["plugins"]])
+        self.assertFalse(os.path.exists(os.path.join(RACINE, "hooks", "git-guard.py")))
 
     def contexte(self, entree="", **env):
         # Le hook lit stdin (session_id) : on le fournit toujours, même vide.
