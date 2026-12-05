@@ -20,6 +20,9 @@ except ImportError:
 SOUS_DOSSIERS = {"references", "scripts"}
 SECTIONS_DOMAINE = ["## Où est quoi", "## Équipe", "## Règles"]
 CLES_SKILL = ["name", "description", "user-invocable", "disable-model-invocation", "allowed-tools"]
+# Un skill nommé dans `skills:` d'un agent est relu en entier à chaque lancement de cet agent : au-delà de ce
+# poids (Ko du SKILL.md × agents qui le préchargent), ce qui ne sert pas à tous gagne à passer dans references/.
+PRECHARGEMENT_KO = 100
 
 
 class ReglageInvalide(ValueError):
@@ -138,6 +141,17 @@ def controler_skills(r, agents, ecarts):
     return skills
 
 
+def precharges(r, skills):
+    """Skills préchargés dont le poids total (Ko × agents) atteint le seuil, du plus lourd au plus léger."""
+    seuil, lourds = r.get("prechargement_ko", PRECHARGEMENT_KO), []
+    for s in skills:
+        fichier = r["configuration"] / "skills" / s["nom"] / "SKILL.md"
+        ko = round(fichier.stat().st_size / 1024) if fichier.is_file() else 0
+        if s["agents"] and ko * len(s["agents"]) >= seuil:
+            lourds.append({"nom": s["nom"], "ko": ko, "agents": len(s["agents"]), "total_ko": ko * len(s["agents"])})
+    return sorted(lourds, key=lambda x: -x["total_ko"])
+
+
 def controler_dossiers(r, ecarts):
     """Dossiers de travail : CLAUDE.md, ses trois sections communes, et l'accord avec le tableau de l'index."""
     travail, vus = r["travail"], []
@@ -171,7 +185,8 @@ def controle(r):
     agents = controler_agents(r, ecarts)
     skills = controler_skills(r, agents, ecarts)
     dossiers, hors = controler_dossiers(r, ecarts)
-    return ecarts, {"agents": agents, "skills": skills, "domaines": dossiers, "hors_domaine": hors}
+    return ecarts, {"agents": agents, "skills": skills, "domaines": dossiers, "hors_domaine": hors,
+                    "precharges": precharges(r, skills)}
 
 
 def main(argv=None):
@@ -192,6 +207,9 @@ def main(argv=None):
     print("\n".join(ecarts))
     if etat["hors_domaine"]:
         print("Dossiers de travail hors domaine (information) :", ", ".join(etat["hors_domaine"]))
+    if etat["precharges"]:
+        print("Préchargements lourds (information) :", ", ".join(
+            f"{p['nom']} {p['ko']} Ko × {p['agents']} agents = {p['total_ko']} Ko" for p in etat["precharges"]))
     return 1 if ecarts else 0
 
 

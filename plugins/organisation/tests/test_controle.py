@@ -173,3 +173,34 @@ class Plugin(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Prechargement(Base):
+    """Un skill préchargé est relu par chaque agent qui le nomme : le gros skill de beaucoup d'agents est signalé."""
+
+    def poser_agents(self, nombre):
+        for i in range(nombre):
+            self.poser(f"conf/agents/site/site-a{i}.md", AGENT.replace("name: site-x", f"name: site-a{i}"))
+
+    def test_skill_lourd_et_partage_signale_sans_ecart(self):
+        self.poser("conf/skills/site-methode/SKILL.md", SKILL + "x" * 30 * 1024)
+        self.poser_agents(3)  # avec site-x : 4 agents × 30 Ko ≥ 100 Ko
+        ecarts, etat = controle.controle(self.charger())
+        self.assertEqual(ecarts, [])
+        self.assertEqual([(p["nom"], p["agents"]) for p in etat["precharges"]], [("site-methode", 4)])
+        self.assertEqual(etat["precharges"][0]["ko"], 30)
+        sortie = self.lancer()
+        self.assertIn("Préchargements lourds (information) : site-methode 30 Ko × 4 agents = 120 Ko", sortie)
+
+    def test_sous_le_seuil_ou_seuil_regle(self):
+        self.poser("conf/skills/site-methode/SKILL.md", SKILL + "x" * 30 * 1024)
+        self.poser_agents(2)  # 3 × 30 Ko = 90 Ko
+        self.assertEqual(controle.controle(self.charger())[1]["precharges"], [])
+        self.reglage["prechargement_ko"] = 80
+        self.assertEqual(len(controle.controle(self.charger())[1]["precharges"]), 1)
+
+    def lancer(self):
+        self.poser("r.json", json.dumps(self.reglage))
+        r = subprocess.run([sys.executable, str(RACINE / "coeur/controle.py"), "--reglage", str(self.d / "r.json")],
+                           capture_output=True, text=True, encoding="utf-8")
+        return r.stdout
