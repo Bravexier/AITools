@@ -17,7 +17,7 @@ Superpowers porte la méthode ; ce skill dit avec quels agents l'appliquer. Supe
 | Relire une tâche, une branche | `superpowers:subagent-driven-development`, `superpowers:requesting-code-review` | `reviewer` |
 | Domaines indépendants en parallèle | `superpowers:dispatching-parallel-agents` | `explorer` ou `implementer`, périmètres d'écriture disjoints |
 | Déboguer, tester, vérifier, finir une branche | skills superpowers du même nom | session principale ; `tester` pour un build ou une suite à part |
-| Opérations Git hors d'un lot | — | `git-operator` |
+| Suite d'opérations Git hors d'un lot | — | `git-operator` ; une ou deux commandes : la session principale |
 
 Type d'agent complet : `orchestration:<rôle>`. Exécution dans la session ou par sous-agents : suis le choix de l'utilisateur ; sans choix, l'exécution dans la session coûte moins.
 
@@ -26,8 +26,8 @@ Type d'agent complet : `orchestration:<rôle>`. Exécution dans la session ou pa
 - **Prompt** : celui du skill superpowers, sans le réécrire. Son format de rapport (`DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, `NEEDS_CONTEXT`, ou les deux verdicts de relecture) prime sur le rapport `Statut … Suite`, réservé aux briefs qui n'en fixent pas.
 - **Fichiers** : le brief, le rapport et le paquet de relecture que nomme le prompt font partie du périmètre.
 - **Commits** : `implementer` fait les commits locaux que le prompt demande, par chemins explicites. Ni push, ni réécriture d'historique.
-- **Modèle** : l'agent en déclare un (Sonnet, ou Haiku pour `tester` et `git-operator`) ; il n'hérite donc pas de la session. Passe `model` seulement pour un écart voulu : `haiku` pour une transcription dont le plan contient le code, `opus` pour le jugement, la relecture finale ou une escalade de boucle de correction.
-- **Plafond de tours** : un agent arrêté par `maxTurns` rend une sortie partielle. Reprends-le (`SendMessage`) ; un lot qui dépasse encore était trop gros, redécoupe-le. Sans compte rendu, une sortie partielle n'est jamais un `DONE`.
+- **Modèle** : l'agent en déclare un (Sonnet, ou Haiku pour `tester` et `git-operator`) ; il n'hérite donc pas de la session. Passe `model` seulement pour un écart voulu : `haiku` pour une transcription dont le plan contient le code, `opus` pour le jugement, la relecture finale ou une escalade de boucle de correction. Un petit modèle qui rate ne se relance pas trois fois (chaque reprise repaie son contexte) : passe au cran au-dessus. L'effort ne monte que pour un échec par manque de rigueur.
+- **Plafond de tours** : un agent arrêté par `maxTurns` rend une sortie partielle. Reprends-le par `SendMessage` dans les 5 minutes qui suivent son rapport (au-delà, son cache a expiré : relance-le avec un brief qui reprend la sortie partielle) ; un lot qui dépasse encore était trop gros, redécoupe-le. Sans compte rendu, une sortie partielle n'est jamais un `DONE`.
 
 ## 3. Règles métier
 
