@@ -8,7 +8,6 @@ enchaînements compris (`;`, `&&`, `||`, `|`, `&`, retours à la ligne,
 `(...)`, `$(...)`, `@(...)`, `{...}`, `@{...}`, affectations, commentaires,
 redirections, et les programmes qui lancent du code (`cmd /c`, `bash -c`,
 `pwsh -Command` ou `-EncodedCommand`, `Invoke-Expression`, `Start-Process`).
-`rtk` (outil de réécriture de sorties) est transparent dans les deux shells : `rtk git …`, `rtk run -c "…"`.
 Depuis un shell posix, `cmd`, `pwsh` et `powershell` sont analysés comme sous PowerShell.
 
 - `deny` : push forcé (`--force`, `-f`, `+refspec`, `--mirror`), push groupé
@@ -562,60 +561,6 @@ def appel_git(args: List[str]) -> Tuple[List[str], List[str]]:
     return globales, args[i:]
 
 
-RTK_LANCEURS = {"bypass", "proxy", "err", "test", "summary", "run"}
-
-
-def commande_rtk(args: List[str]) -> List[str]:
-    """Mots de la commande que lance `rtk <args>` ([] si rien n'est analysable). `rtk <outil> …` vaut
-    `<outil> …` ; `rtk bypass|proxy|err|test|summary|run [--skip-env] [--] <commande>` vaut la commande ;
-    avec `--shell S` ou `run -c|--command CODE`, la chaîne est confiée au shell S (celui de rtk par défaut :
-    cmd sous Windows, sh ailleurs) : `S -c CODE`, `S -Command CODE` (pwsh, powershell) ou `S /c CODE` (cmd)."""
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        i += 1
-    if i >= len(args):
-        return []
-    sous_commande = args[i]
-    if sous_commande not in RTK_LANCEURS:
-        return args[i:]
-    shell: Optional[str] = None
-    code: Optional[str] = None
-    reste: List[str] = []
-    j = i + 1
-    while j < len(args):
-        a = args[j]
-        if a == "--":
-            reste = args[j + 1:]
-            break
-        if a == "--shell" and j + 1 < len(args):
-            shell, j = args[j + 1], j + 2
-        elif a.startswith("--shell="):
-            shell, j = a[len("--shell="):], j + 1
-        elif sous_commande == "run" and a in ("-c", "--command") and j + 1 < len(args):
-            code, j = args[j + 1], j + 2
-        elif sous_commande == "run" and a.startswith("--command="):
-            code, j = a[len("--command="):], j + 1
-        elif a.startswith("-"):  # --skip-env et options inconnues
-            j += 1
-        else:
-            reste = args[j:]
-            break
-    if code is None and shell is None:
-        return reste
-    if code is None:
-        code = " ".join(reste)
-    if not code:
-        return []
-    if shell is None:
-        shell = "cmd" if os.name == "nt" else "sh"
-    nom = nom_programme(shell)
-    if nom == "cmd":
-        return [shell, "/c", code]
-    if nom in ("pwsh", "powershell"):
-        return [shell, "-Command", code]
-    return [shell, "-c", code]
-
-
 def interrupteurs_cmd_git_bash(args: List[str]) -> List[str]:
     """Arguments de cmd écrits depuis Git Bash : `//c` vaut `/c` (même chose pour `//k`, `//s`…), jusqu'à
     l'interrupteur /c ou /k inclus."""
@@ -644,9 +589,6 @@ def appels_powershell(mots: List[str], profondeur: int) -> Iterable[Tuple[List[s
             i += 1
             while i < len(mots) and mots[i].startswith("-"):
                 i += 1
-            continue
-        if nom == "rtk":  # enveloppe : sa commande prend sa place
-            mots, i = commande_rtk(mots[i + 1:]), 0
             continue
         args = mots[i + 1:]
         if nom == "git":
@@ -712,9 +654,6 @@ def commandes_git(commande: str, profondeur: int = 0, shell: str = "posix") -> I
                     i += 1
                 continue
             nom = nom_programme(mot)
-            if nom == "rtk":  # enveloppe : sa commande prend la place de la suite
-                mots, i = commande_rtk(mots[i + 1:]), 0
-                continue
             if nom in ("cmd", "pwsh", "powershell"):  # analysés comme dans l'outil PowerShell
                 args = mots[i + 1:]
                 if nom == "cmd":

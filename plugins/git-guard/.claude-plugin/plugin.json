@@ -1,6 +1,6 @@
 {
   "name": "git-guard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Garde-fou Git : refuse les pushs forcés ou vers une branche protégée, demande avant ce qui efface du travail. Claude Code et Copilot.",
   "license": "MIT"
 }
