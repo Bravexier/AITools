@@ -14,7 +14,7 @@ Installation : voir le [README du dépôt](../../README.md), avec `consommation`
 | `coeur/reecritures.py [depuis]` | Contextes entiers réécrits dans le cache après une attente |
 | `coeur/profil.py <session> [depuis]` | Une session : démarrage de chaque sous-agent, coût par demi-heure |
 | `coeur/base.py [session]` | Jetons du premier appel et leur origine. `--retires <json>` contrôle que des outils retirés ne sont plus chargés |
-| Skill `/consommation` | Enchaîne ces outils ; ne se charge que si tu le demandes |
+| Skill `/consommation` | Enchaîne ces outils ; ne se charge que si tu le demandes. Ses pistes d'économie viennent de [`leviers.md`](skills/consommation/references/leviers.md), relevé daté des leviers vérifiés |
 
 `depuis` est une date ISO (UTC sans fuseau), par défaut il y a 7 jours. Pour suivre un quota hebdomadaire, donner l'heure de sa dernière remise à zéro. Un identifiant de session est le nom du fichier `.jsonl`. `CLAUDE_CONFIG_DIR` est respecté.
 
