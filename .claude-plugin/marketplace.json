@@ -22,7 +22,7 @@
     {
       "name": "consommation",
       "source": "./plugins/consommation",
-      "description": "Mesure des jetons depuis les journaux locaux de Claude Code : par modèle, session, sous-agent, réécriture de cache, et base d'une session."
+      "description": "Mesure des jetons depuis les journaux locaux de Claude Code, et gardien du quota hebdomadaire par hooks (à blanc tant qu'on ne l'active pas)."
     },
     {
       "name": "orchestration",
