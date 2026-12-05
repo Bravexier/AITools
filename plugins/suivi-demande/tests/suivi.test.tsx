@@ -26,6 +26,8 @@ type Monde = {
   servie?: () => string
   /** Les fichiers locaux lisibles, par chemin POSIX ; la valeur `undefined` : fichier absent. */
   fichiers?: Record<string, string | undefined>
+  /** Session sans l'outil `ArtifactData` : seul le serveur MCP claude-artifacts écrit dans la page. */
+  sansArtifactData?: boolean
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -82,9 +84,25 @@ const monde = (on: On, un: Monde) => {
     return { text: e.text }
   })
   on('tool.call', { tool: 'ArtifactData' }, (_, e) => {
+    if (un.sansArtifactData) throw new Error('No such tool available: ArtifactData')
     ecritures.push(e as Record<string, unknown>)
 
     const dit = `committed; now at version ${ecritures.length + 1}`
+
+    return { result: dit, text: dit }
+  })
+  // Le serveur MCP claude-artifacts, tel qu'il répond : une version par document, un refus qui porte la courante.
+  let versionMcp = 0
+  on('tool.call', { tool: 'mcp__claude-artifacts__db_write' }, (_, e) => {
+    const op = (e as unknown as { ops: { op: string; path: string; data: unknown; ifVersion?: number }[] }).ops[0]!
+    if (versionMcp > 0 && op.ifVersion !== versionMcp) {
+      const refus = JSON.stringify({ error: { code: 'version_mismatch', status: 409, version: versionMcp } })
+
+      return { result: refus, text: refus }
+    }
+    versionMcp += 1
+    ecritures.push({ ...op, voie: 'mcp' })
+    const dit = JSON.stringify({ results: [{ version: versionMcp }] })
 
     return { result: dit, text: dit }
   })
@@ -481,4 +499,24 @@ test('un fichier absent ou un JSON invalide ne casse rien : la dernière valeur 
   await $.tool.call({ tool: OUTIL, sous_taches: ENTRAINEMENT.sous_taches, reste_minutes: 600 })
   expect(lus).toHaveLength(4)
   expect(compteurDeLaPage(ecritures)).toMatchObject({ valeur: 3, total: 40 })
+})
+
+test('sans l’outil ArtifactData, la page s’écrit par le serveur MCP claude-artifacts', async ($, on) => {
+  // Bug du 2026-12-05 : dans une session qui n'a que le serveur MCP claude-artifacts, relier la page faisait
+  // échouer l'appel de l'outil (« no hook answered this call ») et la page restait vide.
+  const { ecritures } = monde(on, { estCloud: true, sansArtifactData: true })
+  await demarrer($)
+  await $.tool.call(DEMANDE)
+
+  const reliee = await $.tool.call({ tool: OUTIL, page: PAGE })
+  expect(reliee.deny ?? reliee.isError).toBeUndefined()
+  expect(dit(reliee)).toMatch(/page à jour/)
+  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', op: 'set', path: 'suivi/etat' })
+  expect((ecritures.at(-1)?.data as { demande: { but: string } }).demande.but).toBe('Ajouter un panneau de suivi')
+
+  // L'écriture suivante porte la version que le serveur a rendue.
+  const suite = await $.tool.call({ tool: OUTIL, phase: 'developpement' })
+  expect(dit(suite)).toMatch(/page à jour/)
+  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 1 })
+  expect(ecritures.filter(une => une.voie === 'mcp')).toHaveLength(2)
 })

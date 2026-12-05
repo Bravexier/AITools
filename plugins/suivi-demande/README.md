@@ -6,7 +6,7 @@ Installation : voir le [README du dépôt](../../README.md), avec `suivi-demande
 
 ## Où le suivi s'affiche
 
-Une seule vue, en local comme en cloud : la **page publiée** (`page/suivi-demande.html`, Artifact avec les capacités `db` et `user`). La session la publie à la première demande ; le mod écrit l'état dans le document `suivi/etat` de sa base, la page le lit en direct.
+Une seule vue, en local comme en cloud : la **page publiée** (`page/suivi-demande.html`, Artifact avec les capacités `db` et `user`). La session la publie à la première demande ; le mod écrit l'état dans le document `suivi/etat` de sa base, la page le lit en direct. Il écrit par l'outil `ArtifactData`, ou, dans une session qui n'a que le serveur MCP claude-artifacts, par `mcp__claude-artifacts__db_write` ; une écriture impossible se signale dans la réponse de l'outil `suivre`, sans le faire échouer.
 
 Depuis la version 1.2.0, le mod n'ouvre plus de panneau texte : il doublait la page. Un panneau resté ouvert d'une version précédente se referme au démarrage de la session.
 
