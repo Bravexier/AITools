@@ -1,6 +1,6 @@
 {
   "name": "consommation",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Mesure des jetons depuis les journaux locaux de Claude Code, et gardien du quota hebdomadaire par hooks (à blanc tant qu'on ne l'active pas).",
   "license": "MIT"
 }

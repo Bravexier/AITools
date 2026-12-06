@@ -55,7 +55,6 @@ Decision = namedtuple("Decision", "refus message contexte")  # refus : bool ; me
 RIEN = Decision(False, "", "")
 OUI = re.compile(r"\s*gardien\s*:\s*(\d{1,4})\s*(min|h)\s*", re.I)
 COMMANDE = re.compile(r"\s*gardien\s*:\s*(état|etat|fin)\s*", re.I)
-URGENT = re.compile(r"\s*urgent\s*:", re.I)
 
 
 # ---------- calcul ----------
@@ -113,7 +112,7 @@ def _date(x):
 
 def etat_neuf():
     return {"palier": "normal", "depuis": None, "oui_jusqua": None, "demande_releve": None, "releves": [],
-            "sessions": {}, "avertis": {}, "agents": {}, "jauge": None}
+            "sessions": {}, "avertis": {}, "agents": {}, "jauge": None, "tours": {}}
 
 
 def charger(chemin=None):
@@ -144,6 +143,7 @@ def nettoyer(etat, t):
     etat["sessions"] = {k: v for k, v in etat["sessions"].items() if _date(v) > semaine}
     etat["avertis"] = {k: v for k, v in etat["avertis"].items() if _date(v["t"]) > semaine}
     etat["agents"] = {k: v for k, v in etat["agents"].items() if _date(v["t"]) > t - timedelta(hours=OUBLI_H)}
+    etat["tours"] = {k: v for k, v in etat["tours"].items() if _date(v["t"]) > semaine}
 
 
 def actualiser(etat, t, historique):
@@ -204,22 +204,22 @@ def decider_message(ev, etat, t, j):
         return Decision(True, resume(etat, j, t), "commande")
     sid = ev.get("session_id") or "?"
     etat["sessions"].setdefault(sid, t.isoformat())
-    if oui_actif(etat, t) or session_libre(ev.get("cwd")) or message_systeme(prompt):
+    # Le tour qui commence vient de l'utilisateur, ou d'un rapport d'agent / évènement de l'application.
+    systeme = message_systeme(prompt)
+    etat["tours"][sid] = {"origine": "auto" if systeme else "utilisateur", "t": t.isoformat()}
+    if oui_actif(etat, t) or session_libre(ev.get("cwd")) or systeme:
         return RIEN
-    if etat["palier"] == "arret" and not URGENT.match(prompt):
-        return Decision(True, resume(etat, j, t) + " Message refusé : tape « gardien : 30 min » pour lever les freins, "
-                        "ou commence par « urgent : » pour ce seul message.", "")
     textes = []
     averti = etat["avertis"].get(sid, {})
     if etat["palier"] != "normal" and averti.get("palier") != etat["palier"]:
         etat["avertis"][sid] = {"palier": etat["palier"], "t": t.isoformat()}
+        libre = (" Ce que l'utilisateur demande passe sans frein, sous-agents compris ; seuls les agents lancés "
+                 "automatiquement (par un sous-agent, ou dans un tour ouvert par un rapport ou un évènement) sont freinés.")
         textes.append(resume(etat, j, t) + " " + {
             "lest": "Fable est permis. Rappelle à l'utilisateur les chantiers lourds en attente, sans les lancer.",
-            "econome": "Limite les coûts sans nuire au résultat : 2 sous-agents à la fois, sans fork ni model opus/fable passé à "
-                       "l'appel. Si cette session est sur Fable ou Opus, dis à l'utilisateur qu'un modèle moins cher suffit peut-être.",
-            "serre": "Coûts au minimum : pas de nouveau sous-agent sauf pour finir un travail commencé (1 à la fois). Propose "
-                     "de reporter les chantiers lourds au jeudi. Si cette session est sur Fable, dis-le à l'utilisateur.",
-            "arret": "Réponds au plus court.",
+            "econome": "Économise sans nuire au résultat ni à sa demande." + libre,
+            "serre": "Économise au plus : propose de reporter les chantiers lourds au jeudi, sans refuser sa demande." + libre,
+            "arret": "Jauge presque pleine : préviens l'utilisateur, fais ce qu'il demande au plus court." + libre,
         }[etat["palier"]])
     dem = etat["demande_releve"]
     if (j is None or j.age_min > VIEILLE_MIN) and (not dem or t - _date(dem) > timedelta(minutes=VIEILLE_MIN)):
@@ -229,11 +229,18 @@ def decider_message(ev, etat, t, j):
     return Decision(False, "", "\n".join(textes))
 
 
+def demande_explicite(ev, etat):
+    """Lancé par la session principale dans un tour ouvert par un message de l'utilisateur (pas par un sous-agent)."""
+    tour = etat["tours"].get(ev.get("session_id") or "?") or {}
+    return not ev.get("agent_id") and tour.get("origine") == "utilisateur"
+
+
 def decider_agent(ev, etat, t):
     p = ev.get("tool_input") or {}
     genre, modele = str(p.get("subagent_type") or ""), str(p.get("model") or "").lower()
     k = etat["palier"]
-    if k in ("lest", "normal") or oui_actif(etat, t) or session_libre(ev.get("cwd")) or (bool(AGENTS_LIBRES) and genre.lower().startswith(AGENTS_LIBRES)):
+    if (k in ("lest", "normal") or oui_actif(etat, t) or demande_explicite(ev, etat) or session_libre(ev.get("cwd"))
+            or (bool(AGENTS_LIBRES) and genre.lower().startswith(AGENTS_LIBRES))):
         return RIEN
     tete = f"Gardien, palier {NOMS[k]} : "
     fin = " L'utilisateur peut lever les freins en tapant « gardien : 30 min »."
@@ -257,14 +264,6 @@ def decider_agent(ev, etat, t):
     return RIEN
 
 
-def decider_modele(ev, etat, t):
-    texte = json.dumps({k: v for k, v in ev.items() if "model" in k.lower() and not re.search("old|from|previous|current", k, re.I)})
-    if "fable" not in texte.lower() or etat["palier"] in ("lest", "normal") or oui_actif(etat, t) or session_libre(ev.get("cwd")):
-        return RIEN
-    return Decision(True, f"Gardien, palier {NOMS[etat['palier']]} : passage à Fable refusé. Tape « gardien : 30 min » pour "
-                    "lever les freins.", "")
-
-
 def suivre_agent(ev, etat, t):
     aid = ev.get("agent_id")
     if not aid:
@@ -286,8 +285,6 @@ def decider(ev, etat, t, historique):
         return decider_message(ev, etat, t, j)
     if nom == "PreToolUse" and ev.get("tool_name") in ("Agent", "Task"):
         return decider_agent(ev, etat, t)
-    if nom == "PreModelSwitch":
-        return decider_modele(ev, etat, t)
     return RIEN
 
 
