@@ -1,4 +1,5 @@
-export type Etat = 'faite' | 'en_cours' | 'programmee' | 'en_attente'
+/** `en_attente` : attend le propriétaire ; `bloquee` : arrêtée par un obstacle. */
+export type Etat = 'faite' | 'en_cours' | 'programmee' | 'en_attente' | 'bloquee'
 
 /**
  * Un compteur que le mod relit seul dans un fichier JSON local, au plus une
@@ -23,8 +24,20 @@ export type Compteur = {
 }
 
 export type SousTache = {
+  /** Ce que citent les dépendances ; le titre à défaut. */
+  id?: string
   titre: string
   etat: Etat
+  /** Vague du plan, à partir de 1 ; à défaut, celle qui suit ses dépendances. */
+  vague?: number
+  /** Les sous-tâches (id ou titre) qui doivent être finies avant celle-ci. */
+  dependDe?: string[]
+  /** Avancement donné par la session, en pourcentage. */
+  avancement?: number
+  /** Début de sa période « en cours » actuelle, en millisecondes ; mesuré par le mod. */
+  depuis?: number
+  /** Temps passé « en cours » sur les périodes closes ; mesuré par le mod. */
+  passeMs?: number
   /** Durée estimée de la sous-tâche, en minutes. */
   minutes?: number
   /** L'agent qui la porte, s'il y en a un. */
@@ -69,6 +82,22 @@ export type Demande = {
   /** Version attendue sur le site d'installation : la demande est installée quand il la sert. */
   versionCible?: string
   versionSite?: string
+  jauge?: Jauge
+}
+
+/**
+ * La jauge hebdomadaire vue pendant la demande, en points de pourcentage : relevée par le gardien du plugin
+ * consommation, ou donnée par la session. Consommé par la demande : `cumul + valeur - debut`.
+ */
+export type Jauge = {
+  /** Valeur au premier relevé de la demande, ou 0 après une remise à zéro hebdomadaire. */
+  debut: number
+  /** Dernière valeur relevée. */
+  valeur: number
+  /** Consommé avant une remise à zéro survenue pendant la demande. */
+  cumul: number
+  /** Heure du dernier relevé, en millisecondes. */
+  t: number
 }
 
 export type Suivi = { demande: Demande | null }

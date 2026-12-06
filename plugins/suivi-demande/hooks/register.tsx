@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Cadre, Compteur, Demande, Etat, Installation, Page, Phase, SousTache } from '../types'
+import type { Agent, Cadre, Compteur, Demande, Etat, Installation, Jauge, Page, Phase, SousTache } from '../types'
 
 const MOD = 'suivi-demande'
 /** Le panneau texte des versions 1.1 et avant : refermé s'il reste ouvert, le suivi n'est plus que la page. */
@@ -22,7 +22,7 @@ const principal = atom(
 const page = atom({ plugin: 'suivi-demande', key: 'page' } as const, {}, { shape: 'page-2' })
 const cadre = atom({ plugin: 'suivi-demande', key: 'cadre' } as const, { estCloud: false }, { shape: 'cadre-1' })
 
-const ETATS: readonly Etat[] = ['faite', 'en_cours', 'programmee', 'en_attente']
+const ETATS: readonly Etat[] = ['faite', 'en_cours', 'programmee', 'en_attente', 'bloquee']
 
 type Etape = readonly [Phase, string]
 
@@ -44,7 +44,8 @@ const consigne = (un: Cadre, racine: string) =>
   [
     '## Suivi de la demande',
     `Le propriétaire suit la demande en cours dans une page publiée, tenue par l'outil ${OUTIL}. Une demande qui ne change aucun fichier (question, analyse en lecture) n'ouvre pas de suivi.`,
-    "- Au premier message d'une demande : `nouvelle: true`, le but en une phrase, les sous-tâches prévues et la durée estimée de chacune en minutes.",
+    "- Au premier message d'une demande : `nouvelle: true`, le but en une phrase, les sous-tâches prévues et la durée estimée de chacune en minutes. La page les montre en plan : `vague` (1, 2… ; une même vague se fait en parallèle) et `depend_de` (les `id` ou titres à finir avant).",
+    "- À chaque point d'étape : l'`avancement` (%) des sous-tâches en cours ; `bloquee` pour une sous-tâche arrêtée par un obstacle, `en_attente` pour une qui attend le propriétaire.",
     `- Quand il poursuit la demande, puis à chaque changement d'état d'une sous-tâche${un.estCloud ? ', de phase, de branche, de PR ou de CI' : ' ou de phase'} : seulement les champs qui changent (\`sous_taches\` se donne toujours en entier).`,
     '- Quand tu attends sa réponse ou son accord : `attente`, en une phrase ; une chaîne vide quand ce n’est plus le cas.',
     "- Un appel par changement, groupé avec tes autres appels d'outils ; ne commente pas le suivi dans tes réponses.",
@@ -85,8 +86,23 @@ const schema = (un: Cadre) => ({
       items: {
         type: 'object',
         properties: {
+          id: { type: 'string', description: 'Nom court que citent les dépendances ; le titre à défaut.' },
           titre: { type: 'string' },
-          etat: { type: 'string', enum: ETATS },
+          etat: {
+            type: 'string',
+            enum: ETATS,
+            description: '`en_attente` : attend le propriétaire ; `bloquee` : arrêtée par un obstacle.',
+          },
+          vague: {
+            type: 'number',
+            description: 'Vague du plan, à partir de 1 : les sous-tâches d’une même vague peuvent se faire en parallèle.',
+          },
+          depend_de: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Les sous-tâches (id ou titre) qui doivent être finies avant celle-ci.',
+          },
+          avancement: { type: 'number', description: 'Avancement en pourcentage, de 0 à 100.' },
           minutes: { type: 'number', description: 'Durée estimée, en minutes.' },
           agent: { type: 'string', description: "L'agent qui la porte, s'il y en a un." },
           compteur: {
@@ -130,6 +146,10 @@ const schema = (un: Cadre) => ({
       },
     }),
     attente: { type: 'string', description: 'Ce qui est attendu du propriétaire ; vide pour lever l’attente.' },
+    jauge_hebdo: {
+      type: 'number',
+      description: 'Limite hebdomadaire consommée, en pourcentage, si tu la lis (outil get_usage) : la page en déduit la part de la demande.',
+    },
     page: { type: 'string', description: 'Adresse claude.ai de la page publiée qui affiche le suivi.' },
   },
 })
@@ -172,11 +192,21 @@ const sousTaches = (valeur: unknown): SousTache[] | undefined => {
     const minutes = nombre(une.minutes)
     const agent = texte(une.agent)
     const compteur = compteurDe(une.compteur)
+    const id = texte(une.id)
+    const vague = nombre(une.vague) !== undefined && Number(une.vague) >= 1 ? Math.floor(Number(une.vague)) : undefined
+    const dependDe = Array.isArray(une.depend_de)
+      ? [...new Set(une.depend_de.flatMap(cite => (texte(cite) === undefined ? [] : [texte(cite) as string])))]
+      : []
+    const avancement = nombre(une.avancement) === undefined ? undefined : Math.min(100, Math.round(Number(une.avancement)))
 
     return [
       {
+        ...(id !== undefined && { id }),
         titre,
         etat,
+        ...(vague !== undefined && { vague }),
+        ...(dependDe.length > 0 && { dependDe }),
+        ...(avancement !== undefined && { avancement }),
         ...(minutes !== undefined && { minutes }),
         ...(agent !== undefined && { agent }),
         ...(compteur !== undefined && { compteur }),
@@ -217,6 +247,35 @@ const garderLesLectures = (liste: SousTache[] | undefined, avant: readonly SousT
 
     return { ...une, compteur: { ...compteur, valeur: lu.valeur, ...(lu.total !== undefined && { total: lu.total }) } }
   })
+
+const cleDe = (une: SousTache) => une.id ?? une.titre
+
+/**
+ * Le temps passé « en cours » se mesure ici : une sous-tâche qui y entre note son début, une qui en sort
+ * ajoute la période à `passeMs`. Une sous-tâche redonnée garde ses mesures (même id, ou même titre).
+ */
+export const mesurerLesTemps = (liste: SousTache[], avant: readonly SousTache[], maintenant: number): SousTache[] =>
+  liste.map(une => {
+    const ancienne = avant.find(autre => cleDe(autre) === cleDe(une))
+    const passeMs = ancienne?.passeMs ?? 0
+    const depuis = ancienne?.depuis
+    const { depuis: _d, passeMs: _p, ...reste } = une
+    if (une.etat === 'en_cours') {
+      return { ...reste, depuis: depuis ?? maintenant, ...(passeMs > 0 && { passeMs }) }
+    }
+    const total = passeMs + (depuis === undefined ? 0 : Math.max(0, maintenant - depuis))
+
+    return { ...reste, ...(total > 0 && { passeMs: total }) }
+  })
+
+/** Ajoute un relevé de la jauge hebdomadaire ; une baisse de plus de 5 points est une remise à zéro. */
+export const noterJauge = (jauge: Jauge | undefined, valeur: number, t: number): Jauge => {
+  if (jauge === undefined) return { debut: valeur, valeur, cumul: 0, t }
+  if (t < jauge.t) return jauge
+  if (valeur < jauge.valeur - 5) return { debut: 0, valeur, cumul: jauge.cumul + jauge.valeur - jauge.debut, t }
+
+  return { ...jauge, valeur, t }
+}
 
 export const estPlusRecente = (version: string, reference: string) => {
   const a = version.split('.').map(Number)
@@ -302,11 +361,55 @@ const releverLesAgents = async ($: EngineInterface) => {
 /** Un fichier de compteur n'est pas relu avant ce délai. */
 const RELECTURE_MS = 60_000
 const derniereLecture = new Map<string, number>()
+/** Clé de `derniereLecture` pour l'état du gardien. */
+const GARDIEN = '<gardien>'
 
 /**
  * Relit les fichiers des compteurs, chacun au plus une fois par minute. Un
  * fichier absent ou illisible ne change rien : la dernière valeur reste.
  */
+/** Le fichier d'état du gardien (plugin consommation), qui garde la dernière jauge relevée. */
+const etatDuGardien = async ($: EngineInterface) => {
+  // Le moteur veut le nom de chaque variable écrit en toutes lettres à l'appel.
+  const dossier = texte(await $.env.get('GARDIEN_DOSSIER').catch(() => undefined))
+  if (dossier !== undefined) return `${dossier}/gardien.json`
+  const config = texte(await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined))
+  if (config !== undefined) return `${config}/gardien/gardien.json`
+  const maison =
+    texte(await $.env.get('HOME').catch(() => undefined)) ??
+    texte(await $.env.get('USERPROFILE').catch(() => undefined))
+
+  return maison === undefined ? undefined : `${maison}/.claude/gardien/gardien.json`
+}
+
+/** Lit `{"jauge": {"valeur": 42.5, "t": "<ISO>"}}` ; rien si le fichier ne la porte pas. */
+export const lireJaugeDuGardien = (contenu: string): { valeur: number; t: number } | undefined => {
+  try {
+    const jauge = (JSON.parse(contenu) as { jauge?: { valeur?: unknown; t?: unknown } }).jauge
+    const valeur = nombre(jauge?.valeur)
+    const t = typeof jauge?.t === 'string' ? Date.parse(jauge.t) : NaN
+    if (valeur === undefined || valeur > 100 || !Number.isFinite(t)) return undefined
+
+    return { valeur, t }
+  } catch {
+    return undefined
+  }
+}
+
+/** Au plus une fois par minute, comme les compteurs. */
+const releverLaJauge = async ($: EngineInterface) => {
+  const { demande } = await read($, suivi)
+  if (demande === null) return
+  const maintenant = await $.clock.now()
+  if (maintenant - (derniereLecture.get(GARDIEN) ?? -Infinity) < RELECTURE_MS) return
+  derniereLecture.set(GARDIEN, maintenant)
+  const chemin = await etatDuGardien($)
+  const contenu = chemin === undefined ? undefined : await $.fs.read(chemin).catch(() => undefined)
+  const lue = typeof contenu === 'string' ? lireJaugeDuGardien(contenu) : undefined
+  if (lue === undefined || (demande.jauge !== undefined && lue.t <= demande.jauge.t)) return
+  await modifier($, une => ({ ...une, jauge: noterJauge(une.jauge, lue.valeur, lue.t) }))
+}
+
 const releverLesCompteurs = async ($: EngineInterface) => {
   const { demande } = await read($, suivi)
   if (demande === null) return
@@ -567,6 +670,7 @@ export const register: Register = on => {
       battement += 1
       void (async () => {
         await releverLesCompteurs($)
+        await releverLaJauge($)
         await mettreAJour($)
         if (battement % 12 === 0) await guetterLInstallation($)
         // Hors d'un tour seulement : pendant un tour, c'est `turn.complete` qui annonce.
@@ -719,7 +823,9 @@ export const register: Register = on => {
       return { result: `Page reliée, aucune demande suivie pour l’instant ; ${envoi}.` }
     }
 
-    const liste = garderLesLectures(sousTaches(e.sous_taches), avant?.sousTaches)
+    const lues = garderLesLectures(sousTaches(e.sous_taches), avant?.sousTaches)
+    const liste = lues === undefined ? undefined : mesurerLesTemps(lues, base?.sousTaches ?? [], maintenant)
+    const jaugeDonnee = nombre(e.jauge_hebdo) !== undefined && Number(e.jauge_hebdo) <= 100 ? Number(e.jauge_hebdo) : undefined
     const resteMinutes = nombre(e.reste_minutes)
     const phase =
       e.phase === 'terminee' ? ('terminee' as const) : etapesDe(un).find(([cle]) => cle === e.phase)?.[0]
@@ -752,6 +858,7 @@ export const register: Register = on => {
       ...(versionCible !== undefined && { versionCible }),
       ...(ci !== undefined && { ci }),
       ...(attente !== undefined && { attente }),
+      ...(jaugeDonnee !== undefined && { jauge: noterJauge(depart.jauge, jaugeDonnee, maintenant) }),
     }
 
     if (demande.phase === 'terminee') {
@@ -763,6 +870,9 @@ export const register: Register = on => {
     await update($, suivi, () => ({ demande }))
     // Un compteur nouveau est lu tout de suite ; les autres gardent leur rythme d'une lecture par minute.
     await releverLesCompteurs($).catch(() => undefined)
+    // Une nouvelle demande relève la jauge tout de suite : c'est son point de départ.
+    if (base === null) derniereLecture.delete(GARDIEN)
+    await releverLaJauge($).catch(() => undefined)
     if (un.installation !== undefined && demande.phase === 'installation' && avant?.phase !== 'installation') {
       await entrerEnInstallation($, un.installation)
     }
