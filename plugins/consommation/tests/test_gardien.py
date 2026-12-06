@@ -73,6 +73,20 @@ class Calcul(unittest.TestCase):
                 self.assertEqual(g.lire_historique(f), [], contenu)
 
 
+class JaugePourLeSuivi(unittest.TestCase):
+    """L'état garde la dernière jauge relevée : le plugin suivi-demande la lit pour la page."""
+
+    def test_jauge_et_heure_du_releve_gardees(self):
+        etat = g.etat_neuf()
+        passe(message("bonjour"), 42.4, etat, age=30)
+        self.assertEqual(etat["jauge"], {"valeur": 42.4, "t": (T - timedelta(minutes=30)).isoformat()})
+
+    def test_sans_releve_rien_d_invente(self):
+        etat = g.etat_neuf()
+        g.decider(message("bonjour"), etat, T, [])
+        self.assertIsNone(etat["jauge"])
+
+
 class Agents(unittest.TestCase):
     def test_normal_et_lest_ne_freinent_rien(self):
         for v in (49.5, 20):

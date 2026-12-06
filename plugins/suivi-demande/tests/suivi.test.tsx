@@ -3,6 +3,9 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import {
+  lireJaugeDuGardien,
+  mesurerLesTemps,
+  noterJauge,
   estInstallee,
   estPlusRecente,
   etapesDe,
@@ -26,6 +29,8 @@ type Monde = {
   servie?: () => string
   /** Les fichiers locaux lisibles, par chemin POSIX ; la valeur `undefined` : fichier absent. */
   fichiers?: Record<string, string | undefined>
+  /** Variables d'environnement données, par nom ; les autres suivent `estCloud`. */
+  env?: Record<string, string>
   /** Session sans l'outil `ArtifactData` : seul le serveur MCP claude-artifacts écrit dans la page. */
   sansArtifactData?: boolean
 }
@@ -47,7 +52,11 @@ const monde = (on: On, un: Monde) => {
   on('session.cwd', () => ({ value: '/depot' }))
   on('session.root', () => ({ value: '/depot' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('env.get', () => ({ value: un.estCloud ? 'true' : undefined }))
+  on('env.get', (_, e) => {
+    const nom = Object.values(e as Record<string, unknown>).find(v => typeof v === 'string' && un.env?.[v] !== undefined)
+
+    return { value: typeof nom === 'string' ? un.env?.[nom] : un.estCloud ? 'true' : undefined }
+  })
   on('fs.read', (_, e) => {
     const chemin = posix(e.path)
     if (un.fichiers !== undefined && chemin in un.fichiers) {
@@ -519,4 +528,78 @@ test('sans l’outil ArtifactData, la page s’écrit par le serveur MCP claude-
   expect(dit(suite)).toMatch(/page à jour/)
   expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 1 })
   expect(ecritures.filter(une => une.voie === 'mcp')).toHaveLength(2)
+})
+
+test('le plan passe à la page : vagues, dépendances, avancement, état bloqué', async ($, on) => {
+  const { ecritures } = monde(on, { estCloud: false })
+  await demarrer($)
+  await $.tool.call({
+    tool: OUTIL,
+    nouvelle: true,
+    but: 'Plan en vagues',
+    page: PAGE,
+    sous_taches: [
+      { id: 'modele', titre: 'Modèle', etat: 'faite', vague: 1, minutes: 10 },
+      { id: 'page', titre: 'Page', etat: 'en_cours', vague: 2, depend_de: ['modele', 'modele', ''], avancement: 140 },
+      { titre: 'Tests', etat: 'bloquee', depend_de: ['page'], vague: 0 },
+    ],
+  })
+  const taches = (ecritures.at(-1)?.data as { demande: { sousTaches: Record<string, unknown>[] } }).demande.sousTaches
+  expect(taches[0]).toMatchObject({ id: 'modele', vague: 1, etat: 'faite' })
+  expect(taches[1]).toMatchObject({ id: 'page', vague: 2, dependDe: ['modele'], avancement: 100, etat: 'en_cours' })
+  // Une vague invalide est ignorée : la page la déduit des dépendances.
+  expect(taches[2]).toMatchObject({ titre: 'Tests', etat: 'bloquee', dependDe: ['page'] })
+  expect(taches[2]?.vague).toBeUndefined()
+})
+
+test('le temps passé en cours se mesure par sous-tâche', () => {
+  const debut = mesurerLesTemps([{ id: 'a', titre: 'A', etat: 'en_cours' }], [], 1_000)
+  expect(debut[0]).toMatchObject({ depuis: 1_000 })
+  const encore = mesurerLesTemps([{ id: 'a', titre: 'A renommée', etat: 'en_cours' }], debut, 5_000)
+  expect(encore[0]).toMatchObject({ depuis: 1_000 })
+  const finie = mesurerLesTemps([{ id: 'a', titre: 'A', etat: 'faite' }], encore, 61_000)
+  expect(finie[0]).toMatchObject({ passeMs: 60_000 })
+  expect(finie[0]?.depuis).toBeUndefined()
+  const reprise = mesurerLesTemps([{ id: 'a', titre: 'A', etat: 'en_cours' }], finie, 100_000)
+  expect(reprise[0]).toMatchObject({ depuis: 100_000, passeMs: 60_000 })
+  // Ce que la session donnerait elle-même n'est pas pris : seul le mod mesure.
+  const imposee = mesurerLesTemps([{ titre: 'B', etat: 'programmee', passeMs: 999 }], [], 0)
+  expect(imposee[0]?.passeMs).toBeUndefined()
+})
+
+test('la jauge hebdomadaire : départ, relevés, remise à zéro', () => {
+  const depart = noterJauge(undefined, 40, 1)
+  expect(depart).toEqual({ debut: 40, valeur: 40, cumul: 0, t: 1 })
+  const suite = noterJauge(depart, 46.5, 2)
+  expect(suite).toEqual({ debut: 40, valeur: 46.5, cumul: 0, t: 2 })
+  expect(noterJauge(suite, 50, 1)).toBe(suite)
+  // Jeudi 16 h : la jauge repart de zéro, les 6,5 points déjà pris restent comptés.
+  expect(noterJauge(suite, 2, 3)).toEqual({ debut: 0, valeur: 2, cumul: 6.5, t: 3 })
+  expect(lireJaugeDuGardien('{"jauge": {"valeur": 42.4, "t": "2026-12-06T10:00:00+00:00"}}')).toEqual({
+    valeur: 42.4,
+    t: Date.parse('2026-12-06T10:00:00Z'),
+  })
+  for (const contenu of ['', '{}', '{"jauge": null}', '{"jauge": {"valeur": 140, "t": "2026-12-06T10:00:00Z"}}']) {
+    expect(lireJaugeDuGardien(contenu)).toBeUndefined()
+  }
+})
+
+test('la jauge du gardien se lit dans son fichier d’état, puis la session peut en donner une', async ($, on) => {
+  // L'horloge du test part de 1 000 000 ms : les relevés du gardien sont datés autour.
+  const GARDIEN = '/maison/.claude/gardien/gardien.json'
+  const fichiers: Record<string, string | undefined> = {
+    [GARDIEN]: JSON.stringify({ palier: 'normal', jauge: { valeur: 30, t: new Date(900_000).toISOString() } }),
+  }
+  const { ecritures, temps } = monde(on, { estCloud: false, fichiers, env: { HOME: '/maison' } })
+  await demarrer($)
+  await $.tool.call({ ...DEMANDE, page: PAGE })
+  const jauge = () => (ecritures.at(-1)?.data as { demande: { jauge?: Record<string, number> } }).demande.jauge
+  expect(jauge()).toMatchObject({ debut: 30, valeur: 30, cumul: 0 })
+
+  fichiers[GARDIEN] = JSON.stringify({ jauge: { valeur: 34, t: new Date(1_050_000).toISOString() } })
+  await temps.advance(60_000)
+  expect(jauge()).toMatchObject({ debut: 30, valeur: 34 })
+
+  await $.tool.call({ tool: OUTIL, jauge_hebdo: 36 })
+  expect(jauge()).toMatchObject({ debut: 30, valeur: 36 })
 })

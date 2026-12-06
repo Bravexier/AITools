@@ -113,7 +113,7 @@ def _date(x):
 
 def etat_neuf():
     return {"palier": "normal", "depuis": None, "oui_jusqua": None, "demande_releve": None, "releves": [],
-            "sessions": {}, "avertis": {}, "agents": {}}
+            "sessions": {}, "avertis": {}, "agents": {}, "jauge": None}
 
 
 def charger(chemin=None):
@@ -150,6 +150,8 @@ def actualiser(etat, t, historique):
     """Recalcule le palier ; rend la jauge (ou None)."""
     releves = historique + [(_date(r["t"]), float(r["sd"])) for r in etat["releves"]]
     j = jauge(releves, t)
+    # Dernière jauge relevée, lue par le plugin suivi-demande pour sa page.
+    etat["jauge"] = {"valeur": round(j.valeur, 1), "t": (t - timedelta(minutes=j.age_min)).isoformat()} if j else None
     nouveau = palier(ecart(j.valeur, t), j.estimee, etat["palier"]) if j else "normal"
     if nouveau != etat["palier"] or not etat["depuis"]:
         etat["palier"], etat["depuis"] = nouveau, t.isoformat()

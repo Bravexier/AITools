@@ -1,6 +1,11 @@
 # suivi-demande
 
-Suit chaque demande faite à Claude Code et l'affiche dans une page publiée, à côté de la conversation : but, étapes, sous-tâches (faites, en cours, programmées, en attente) avec leurs durées estimées, temps de travail mesuré, reste estimé, et agents (en marche, en file, en attente d'un agent, en attente de vous, terminés).
+Suit chaque demande faite à Claude Code et l'affiche dans une page publiée, à côté de la conversation, en deux blocs :
+
+- **Résumé** : but, étapes, temps écoulé et temps estimé, part de la limite hebdomadaire consommée par la demande et part estimée pour la demande entière.
+- **Plan** : une colonne par vague, une case par sous-tâche. Gris : pas commencée ; bleu : en cours ; jaune : attend votre réponse ; rouge : bloquée ; vert : finie. Un cercle donne l'avancement ; un clic déplie la case (estimation, temps passé, agent, dépendances). Une flèche va de chaque sous-tâche à celle qui en dépend : grise en pointillé tant que la première n'est pas finie, bleue animée quand la suite peut partir, verte quand la suite est finie.
+
+Suivent les agents (en marche, en file, en attente, terminés) et, en cloud, GitHub.
 
 Installation : voir le [README du dépôt](../../README.md), avec `suivi-demande` pour nom de plugin.
 
@@ -41,6 +46,12 @@ Un dépôt dont les demandes fusionnées s'installent sur un site ajoute `.claud
 - `nom` et `consigne` : facultatifs ; la consigne dit à la session comment trouver la version cible.
 
 Le fichier est lu dans le dépôt que la demande modifie : le dossier de la session, le dépôt que la session nomme dans `depot`, ou celui où elle ouvre sa PR. En session cloud, le suivi gagne alors l'étape « Installation » : après la fusion, la session donne `version_cible`, et le suivi ne se clôt que lorsque le site sert cette version ou une plus récente. Sans ce fichier, rien de tout cela n'existe.
+
+## Plan, temps et limite hebdomadaire
+
+- Chaque sous-tâche peut porter `id`, `vague` (1, 2…), `depend_de` (les `id` ou titres à finir avant) et `avancement` (%). Sans `vague`, elle prend celle qui suit ses dépendances ; sans `avancement`, la page prend son compteur, sinon le temps passé sur l'estimation (marqué ≈).
+- Le temps passé se mesure par le mod, de l'entrée en `en_cours` à la sortie.
+- La limite hebdomadaire vient du gardien du plugin `consommation` : son état (`~/.claude/gardien/gardien.json`, ou `GARDIEN_DOSSIER`, ou `CLAUDE_CONFIG_DIR/gardien`) garde la dernière jauge, relue une fois par minute. La session peut aussi la donner (`jauge_hebdo`). La valeur au début de la demande sert de départ ; une remise à zéro hebdomadaire en cours de route est comptée. L'estimation prolonge le rythme mesuré jusqu'à la fin estimée.
 
 ## Compteur relu sans la session
 
