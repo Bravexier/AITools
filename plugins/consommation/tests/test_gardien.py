@@ -135,20 +135,56 @@ class Agents(unittest.TestCase):
         self.assertFalse(passe({"hook_event_name": "PreToolUse", "tool_name": "Bash"}, 99).refus)
 
 
+class DemandeExplicite(unittest.TestCase):
+    """Ce que l'utilisateur demande passe ; seuls les lancements d'agent à agent sont freinés."""
+
+    def test_tour_de_l_utilisateur_passe_a_tous_les_paliers(self):
+        for v in (58, 70, 99):
+            etat = g.etat_neuf()
+            passe(message("lance trois agents"), v, etat)
+            for ev in (agent(), agent("fork"), agent(model="claude-fable-5-2")):
+                self.assertFalse(passe(ev, v, etat).refus, (v, ev))
+
+    def test_tour_ouvert_par_un_rapport_est_automatique(self):
+        etat = g.etat_neuf()
+        passe(message("lance l'agent"), 99, etat)
+        passe(message("<task-notification>fini</task-notification>"), 99, etat)
+        self.assertTrue(passe(agent(), 99, etat).refus)
+        passe(message("continue"), 99, etat)
+        self.assertFalse(passe(agent(), 99, etat).refus)
+
+    def test_sous_agent_qui_lance_un_agent_est_freine(self):
+        etat = g.etat_neuf()
+        passe(message("vas-y"), 99, etat)
+        self.assertTrue(passe({**agent(), "agent_id": "a1"}, 99, etat).refus)
+
+    def test_origine_inconnue_freinee(self):
+        self.assertTrue(passe(agent(session="jamais-vue"), 99).refus)
+
+    def test_tour_par_session(self):
+        etat = g.etat_neuf()
+        passe(message("vas-y", session="s1"), 99, etat)
+        self.assertTrue(passe(agent(session="s2"), 99, etat).refus)
+
+    def test_contexte_n_interdit_pas_la_demande(self):
+        for v in (58, 70, 99):
+            texte = passe(message("bonjour"), v).contexte
+            self.assertIn("demande", texte, v)
+            self.assertNotIn("pas de nouveau sous-agent", texte, v)
+
+
 class Messages(unittest.TestCase):
     @mock.patch.object(g, "SESSIONS_LIBRES", ("c:/ia/home assistant",))
-    def test_arret_refuse_sauf_urgent_systeme_et_maison(self):
-        self.assertTrue(passe(message("bonjour"), 99).refus)
-        self.assertFalse(passe(message("urgent : le NAS fume"), 99).refus)
-        self.assertFalse(passe(message("<task-notification>fini</task-notification>"), 99).refus)
+    def test_message_de_l_utilisateur_jamais_refuse(self):
+        for texte in ("bonjour", "urgent : le NAS fume", "<task-notification>fini</task-notification>"):
+            self.assertFalse(passe(message(texte), 99).refus, texte)
         self.assertFalse(passe(message("bonjour", cwd="C:\\IA\\Home Assistant"), 99).refus)
 
     def test_oui_et_expiration(self):
         etat = g.etat_neuf()
         self.assertEqual(passe(message("Gardien : 30 min"), 99, etat).contexte, "commande")
-        self.assertFalse(passe(message("bonjour"), 99, etat, T + timedelta(minutes=29)).refus)
         self.assertFalse(passe(agent(model="opus"), 99, etat, T + timedelta(minutes=29)).refus)
-        self.assertTrue(passe(message("bonjour"), 99, etat, T + timedelta(minutes=31)).refus)
+        self.assertTrue(passe(agent(model="opus"), 99, etat, T + timedelta(minutes=31)).refus)
 
     def test_oui_plafonne_et_fin(self):
         etat = g.etat_neuf()
@@ -175,11 +211,10 @@ class Messages(unittest.TestCase):
         self.assertNotIn("get_usage", passe(message("b", "s2"), 49.5, etat, age=91).contexte)
         self.assertNotIn("get_usage", passe(message("a"), 49.5, age=89).contexte)
 
-    def test_modele_fable(self):
-        ev = {"hook_event_name": "PreModelSwitch", "model": "claude-fable-5-2"}
-        self.assertTrue(passe(ev, 58).refus)
-        self.assertFalse(passe(ev, 49.5).refus)
-        self.assertFalse(passe({"hook_event_name": "PreModelSwitch", "old_model": "claude-fable-5-2", "new_model": "opus"}, 58).refus)
+    def test_changement_de_modele_jamais_refuse(self):
+        """Seul l'utilisateur change le modèle de sa session : c'est une demande explicite."""
+        for v in (49.5, 58, 70, 99):
+            self.assertFalse(passe({"hook_event_name": "PreModelSwitch", "to_model": "claude-fable-5-2"}, v).refus)
 
 
 class Hook(unittest.TestCase):
@@ -199,12 +234,13 @@ class Hook(unittest.TestCase):
 
     def test_a_blanc_ne_refuse_jamais(self):
         self.assertIsNone(self.lancer(message("bonjour")))
-        self.assertIsNone(self.lancer(agent(model="fable")))
-        self.assertTrue(json.loads((self.d / "j.jsonl").read_text(encoding="utf-8").splitlines()[0])["refus"])
+        self.assertIsNone(self.lancer(agent(session="auto", model="fable")))
+        self.assertTrue(json.loads((self.d / "j.jsonl").read_text(encoding="utf-8").splitlines()[1])["refus"])
 
     def test_actif(self):
-        self.assertEqual(self.lancer(message("bonjour"), GARDIEN_ACTIF="1")["decision"], "block")
-        r = self.lancer(agent(), GARDIEN_ACTIF="1")
+        self.assertNotIn("decision", self.lancer(message("bonjour"), GARDIEN_ACTIF="1") or {})
+        self.assertIsNone(self.lancer(agent(), GARDIEN_ACTIF="1"))  # tour ouvert par l'utilisateur
+        r = self.lancer(agent(session="auto"), GARDIEN_ACTIF="1")
         self.assertEqual(r["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_coupe(self):

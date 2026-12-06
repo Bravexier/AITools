@@ -44,17 +44,6 @@
           }
         ]
       }
-    ],
-    "PreModelSwitch": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"${CLAUDE_PLUGIN_ROOT}/coeur/gardien.py\" hook",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   }
 }
