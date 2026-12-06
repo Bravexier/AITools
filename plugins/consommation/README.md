@@ -36,6 +36,7 @@ Installation : voir le [README du dépôt](../../README.md), avec `consommation`
 - Les rapports d'agents et évènements de l'application (message qui commence par une balise `<…>`) passent toujours.
 - Jauge : l'historique que tient l'application de bureau sous Windows (`%LOCALAPPDATA%\Claude-Data\*\plan-usage-history.json`), ou un relevé : `gardien.py releve <% hebdo> [<% Fable>] [<euros>]`. Quand la jauge a plus de 90 min, le gardien demande à Claude d'en faire un.
 - Le texte des messages n'est jamais écrit. Aucun réseau. Toute panne laisse passer.
+- Son état (`gardien.json`) garde la dernière jauge relevée (`jauge`: valeur et heure) : le plugin `suivi-demande` la lit pour sa page.
 
 | Variable | Rôle |
 |---|---|
