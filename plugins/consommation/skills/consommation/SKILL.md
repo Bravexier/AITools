@@ -13,4 +13,4 @@ Les outils sont dans `${CLAUDE_PLUGIN_ROOT}/coeur` (sans cette variable : le dos
 3. **Reprises après pause** : `reecritures.py [depuis]`.
 4. **Une session** : `profil.py <identifiant> [depuis]` ; ce que pèse son premier appel : `base.py [identifiant]`.
 
-Rends d'abord les trois plus gros postes avec leur part, puis ce qui les réduirait. Les montants sont un équivalent API, pas une facture. Signale les modèles sans tarif : `coeur/tarifs.json` est alors à compléter.
+Rends d'abord les trois plus gros postes avec leur part, puis ce qui les réduirait, d'après `references/leviers.md` (leviers déjà mesurés). Les montants sont un équivalent API, pas une facture. Signale les modèles sans tarif : `coeur/tarifs.json` est alors à compléter.

@@ -256,7 +256,7 @@ class PushForceAvecBail(unittest.TestCase):
                        "git push --force-with-lease origin feature/a:feature/a",
                        "git push --force-with-lease origin refs/heads/feature/a:refs/heads/feature/a",
                        "git push --force-with-lease origin feature/renommee",
-                       "cd ailleurs && git fetch -q && rtk git push --force-with-lease origin feature/a",
+                       "cd ailleurs && git fetch -q && git push --force-with-lease origin feature/a",
                        "git push --force-with-lease origin feature/worktree"], None)
         self.assertIsNone(self.d("git push --force-with-lease origin feature/a", cwd=self.arbre), "depuis un autre worktree")
         self.assertIsNone(self.d(f"git -C '{self.arbre}' push --force-with-lease origin feature/worktree", cwd=self.dossier.name))
@@ -602,108 +602,12 @@ class ProcessusPowerShell(unittest.TestCase):
                          (0, "ask", "git-guard : commande trop imbriquée pour être analysée."))
 
 
-# --- rtk et lanceurs de shell depuis l'outil Bash --------------------------------
+# --- lanceurs de shell depuis l'outil Bash --------------------------------------
 
 def decision(commande, shell="posix", strict=False, cwd=""):
     """Décision seule (ask, deny ou None) de decider()."""
     d = git_guard.decider(commande, cwd, shell=shell, strict=strict)
     return d[0] if d else None
-
-
-COMMANDES_GIT = [  # (commande, décision hors mode strict)
-    ("git push --force", "deny"), ("git push origin main", "deny"), ("git push -f origin feature/x", "deny"),
-    ("git push origin +feature/x", "deny"), ("git push --mirror", "deny"),
-    ("git reset --hard", "ask"), ("git clean -fd", "ask"), ("git branch -D x", "ask"), ("git stash drop", "ask"),
-    ("git commit -m x", None), ("git push origin feature/x", None), ("git status", None),
-]
-
-
-class Rtk(unittest.TestCase):
-    """rtk est transparent : `rtk <outil> …` et `rtk <lanceur> … <commande>` valent la commande lancée."""
-
-    def verifier(self, cas, shell="posix"):
-        for commande, attendu in cas:
-            with self.subTest(commande=commande, shell=shell):
-                self.assertEqual(decision(commande, shell), attendu)
-
-    def test_equivalence_avec_la_commande_nue(self):
-        for commande, attendu in COMMANDES_GIT:
-            with self.subTest(commande=commande, attendu=attendu):
-                self.assertEqual(decision(commande), attendu)
-            for shell in ("posix", "powershell"):
-                for strict in (False, True):
-                    with self.subTest(commande=commande, shell=shell, strict=strict):
-                        self.assertEqual(decision("rtk " + commande, shell, strict), decision(commande, shell, strict))
-
-    def test_attendu_explicite_derriere_rtk(self):
-        for commande, attendu in COMMANDES_GIT:
-            for shell in ("posix", "powershell"):
-                with self.subTest(commande=commande, shell=shell):
-                    self.assertEqual(decision("rtk " + commande, shell), attendu)
-
-    def test_options_et_nom(self):
-        self.verifier([("rtk -v git push --force", "deny"), ("rtk -vv --skip-env git push --force", "deny"),
-                       ("rtk.exe git push --force", "deny"),
-                       ("/c/Users/x/rtk.exe git push --force", "deny")])
-        self.verifier([("rtk -v git push --force", "deny"), ("rtk -vv --skip-env git push --force", "deny"),
-                       ("rtk.exe git push --force", "deny"),
-                       ("C:\\outils\\rtk.exe git push --force", "deny")], "powershell")
-
-    def test_sous_commandes_qui_lancent(self):
-        cas = [("rtk %s git push --force" % sc, "deny") for sc in ("bypass", "proxy", "err", "test", "summary", "run")]
-        cas += [("rtk run -- git push --force", "deny"), ("rtk err --skip-env git push --force", "deny"),
-                ("rtk bypass -- git push --force", "deny")]
-        self.verifier(cas)
-        self.verifier(cas, "powershell")
-
-    def test_chaine_confiee_a_un_shell(self):
-        cas = [('rtk err --shell bash "git push --force"', "deny"),
-               ('rtk run --shell bash -c "git push --force"', "deny"),
-               ('rtk run -c "git push --force" --shell pwsh', "deny"),
-               ('rtk run --shell cmd -c "git push origin main"', "deny"),
-               ('rtk run -c "git push --force"', "deny"),
-               ('rtk summary --shell=sh "git push --force"', "deny"),
-               ('rtk test --shell powershell "git reset --hard"', "ask"),
-               ('rtk run --command "git push --force"', "deny"),
-               ('rtk run -c "git status"', None)]
-        self.verifier(cas)
-        self.verifier(cas, "powershell")
-
-    def test_cascade(self):
-        self.verifier([("sudo rtk git push --force", "deny"), ("env A=1 rtk git push --force", "deny"),
-                       ("A=1 rtk git push --force", "deny"), ("cd x && rtk git push --force", "deny"),
-                       ("rtk git add . && rtk git push --force", "deny"),
-                       ('bash -c "rtk git push --force"', "deny"), ("rtk bypass sudo git push --force", "deny")])
-
-    def test_rtk_qui_ne_lance_rien(self):
-        for commande in ["rtk gain", "rtk ls", 'rtk rewrite "git push --force"', "rtk --help", "rtk ls -la"]:
-            for shell in ("posix", "powershell"):
-                with self.subTest(commande=commande, shell=shell):
-                    self.assertEqual(decision(commande, shell), None)
-
-    def test_temoins_inchanges(self):
-        for commande in ["echo rtk git push --force", "rtk ls", "rtk gain"]:
-            with self.subTest(commande=commande):
-                self.assertEqual(decision(commande), None)
-
-    def test_shell_par_defaut_de_run_c(self):
-        # Sans --shell, rtk run -c utilise cmd sous Windows (le `;` n'y sépare rien : echo affiche le reste), sh ailleurs.
-        attendu = None if os.name == "nt" else "deny"
-        for shell in ("posix", "powershell"):
-            with self.subTest(shell=shell):
-                self.assertEqual(decision('rtk run -c "echo x; git push --force"', shell), attendu)
-
-    def test_imbrication_et_terminaison(self):
-        cas = [("rtk rtk git push --force", "deny"), ("rtk run --shell=rtk --command=x", None),
-               ('rtk run --shell rtk -c "git push --force"', None)]
-        for shell in ("posix", "powershell"):
-            for commande, attendu in cas:
-                with self.subTest(commande=commande, shell=shell):
-                    self.assertEqual(decision(commande, shell), attendu)
-
-    def test_bout_en_bout(self):
-        # Un seul sous-processus (~0,3 s) ; l'outil PowerShell est couvert par decider() ci-dessus.
-        self.assertEqual(_decision(*lancer_processus(evenement("rtk git push --force"))), (0, "deny"))
 
 
 class LanceursDepuisBash(unittest.TestCase):

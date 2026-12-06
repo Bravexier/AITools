@@ -8,7 +8,7 @@ Installation : voir le [README du dépôt](../../README.md), avec `organisation`
 
 | Outil | Rôle |
 |---|---|
-| `coeur/controle.py --reglage <f> [--json <f>]` | Liste les écarts, ne modifie rien. Code 1 s'il y en a, 2 si le réglage est mauvais |
+| `coeur/controle.py --reglage <f> [--json <f>]` | Liste les écarts, ne modifie rien. Code 1 s'il y en a, 2 si le réglage est mauvais. Signale aussi, sans en faire un écart, les skills préchargés trop lourds : Ko du `SKILL.md` × agents qui le nomment dans `skills:`, à partir de 100 Ko |
 | `coeur/uniformiser.py <dossier> [--reglage <f>] [--ecrire]` | Met les agents au format commun. N'écrit qu'avec `--ecrire`, ne réécrit aucune consigne, refuse un fichier dont une ligne disparaîtrait |
 | `coeur/carte.py --reglage <f> <sortie.html>` | Page autonome : agents et skills par domaine, avec leurs liens |
 | `coeur/seule_commande.py "<commande>" …` | Hook : un agent ne lance que ces commandes, au caractère près. Échoue fermé |
@@ -28,6 +28,7 @@ Modèle : [`organisation.exemple.json`](organisation.exemple.json).
 | `hors_controle` | Lignes du tableau de l'index à ne pas contrôler |
 | `rendus` | Skills qui portent le format de rendu d'une famille d'agents |
 | `titre` | Titre de la carte |
+| `prechargement_ko` | Seuil des préchargements lourds, en Ko × agents (défaut 100) |
 
 ## Seule commande permise
 

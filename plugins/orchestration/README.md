@@ -9,6 +9,7 @@ Installation : voir le [README du dépôt](../../README.md), avec `orchestration
 - La méthode vient de superpowers ; en cas d'écart, il l'emporte. Les consignes de l'utilisateur l'emportent sur les deux.
 - Là où un skill superpowers lance « Subagent (general-purpose) », l'orchestrateur lance `implementer` ou `reviewer`, avec le même prompt et le même format de rapport.
 - **Règle métier** : jamais modifiée sans accord explicite cité dans le brief (une conception approuvée qui nomme le changement vaut accord), sinon `bloqué — règle métier à confirmer`.
+- **Économie** : un agent, une tâche ; `SendMessage` seulement dans les 5 minutes qui suivent un rapport (le cache d'un sous-agent expire ensuite) ; jamais demander son état à un agent en arrière-plan ; une ou deux commandes Git se font dans la session plutôt que par `git-operator`.
 - Sans superpowers : section 6 du skill `orchestration`.
 
 ## Les rôles

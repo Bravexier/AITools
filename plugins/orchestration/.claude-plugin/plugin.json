@@ -1,6 +1,6 @@
 {
   "name": "orchestration",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Agents bornés et peu coûteux (explorer, implementer, reviewer, tester, git-operator) pour appliquer la méthode de superpowers ; Git protégé par le plugin git-guard, règles métier sous accord, suivi de tâche facultatif.",
   "license": "MIT",
   "dependencies": ["git-guard"]

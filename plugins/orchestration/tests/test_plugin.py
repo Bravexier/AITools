@@ -97,6 +97,15 @@ class Agents(unittest.TestCase):
                 self.assertIn("superpowers", texte)
 
 
+    def test_economie_de_jetons(self):
+        # Leçons du 5 décembre 2026 : cache d'un sous-agent de 5 minutes, état d'un agent en arrière-plan.
+        with open(os.path.join(RACINE, "context", "orchestrateur.md"), encoding="utf-8") as f:
+            texte = f.read()
+        self.assertIn("seulement dans les 5 minutes qui suivent son rapport", texte)
+        self.assertIn("attends sa notification", texte)
+        self.assertIn("pas de troisième", texte)
+
+
 class Copilot(unittest.TestCase):
     """Le côté Copilot du plugin : agents générés, manifeste à part."""
 

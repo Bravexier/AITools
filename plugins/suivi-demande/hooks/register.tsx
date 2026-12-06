@@ -35,6 +35,11 @@ export const etapesDe = (un: Cadre): readonly Etape[] => [
   ...(un.installation !== undefined ? ([['installation', 'Installation']] as const) : []),
 ]
 
+/** Publier la page : l'outil Artifact du harnais, ou le serveur MCP claude-artifacts qui ne lit pas le cache des plugins. */
+const PUBLIER =
+  'outil Artifact, `capabilities: {"db": {}, "user": {}}`, icône `activity` ; sans outil Artifact : copie-la dans ton scratchpad, `publish_files`, puis `declare_capabilities` avec ces capacités'
+const SUPPRIMER = 'Artifact, action delete, ou `delete_artifact`'
+
 const consigne = (un: Cadre, racine: string) =>
   [
     '## Suivi de la demande',
@@ -43,7 +48,7 @@ const consigne = (un: Cadre, racine: string) =>
     `- Quand il poursuit la demande, puis à chaque changement d'état d'une sous-tâche${un.estCloud ? ', de phase, de branche, de PR ou de CI' : ' ou de phase'} : seulement les champs qui changent (\`sous_taches\` se donne toujours en entier).`,
     '- Quand tu attends sa réponse ou son accord : `attente`, en une phrase ; une chaîne vide quand ce n’est plus le cas.',
     "- Un appel par changement, groupé avec tes autres appels d'outils ; ne commente pas le suivi dans tes réponses.",
-    `- Si le résultat de l'outil dit « aucune page reliée » : lis puis publie telle quelle ${racine}/page/suivi-demande.html (outil Artifact, \`capabilities: {"db": {}, "user": {}}\`, icône \`activity\` ; la page est déjà conçue), puis donne son adresse dans \`page\`.`,
+    `- Si le résultat de l'outil dit « aucune page reliée » : lis puis publie telle quelle ${racine}/page/suivi-demande.html (${PUBLIER} ; la page est déjà conçue), puis donne son adresse dans \`page\`.`,
     ...(un.estCloud && un.installation === undefined
       ? [
           '- Ta propre fusion de la PR clôt le suivi sans toi. Si la PR est fusionnée autrement (événement GitHub, fusion par le propriétaire) : `phase: "terminee"`.',
@@ -62,7 +67,7 @@ const consigne = (un: Cadre, racine: string) =>
     ...(un.estCloud
       ? []
       : ['- Ne clos pas le suivi de toi-même : le propriétaire le clôt par `/suivi clore`, ou te le demande (`phase: "terminee"`).']),
-    "- Quand l'outil ou le mod te donne une page à supprimer, supprime-la (Artifact, action delete ; le propriétaire confirme dans l'application).",
+    `- Quand l'outil ou le mod te donne une page à supprimer, supprime-la (${SUPPRIMER} ; le propriétaire confirme dans l'application).`,
     `Le temps passé et les agents${un.estCloud ? ", l'ouverture et la fusion d'une PR" : ''} sont suivis sans toi.`,
   ].join('\n')
 
@@ -365,6 +370,10 @@ const restaurer = async ($: EngineInterface) => {
 
 type Cloture = { but: string; motif: string; le: number }
 
+/** L'écriture du serveur MCP claude-artifacts, quand la session n'a pas l'outil `ArtifactData`. */
+const OUTIL_MCP_ECRIRE = 'mcp__claude-artifacts__db_write'
+/** La voie d'écriture qui a marché la dernière fois : une session sans `ArtifactData` ne le retente pas. */
+let voie: 'artifact' | 'mcp' = 'artifact'
 let envoiEnCours = false
 let dernierEnvoi = ''
 
@@ -387,25 +396,70 @@ const pousser = async ($: EngineInterface, cloture?: Cloture): Promise<string> =
   if (empreinte === dernierEnvoi) return 'page à jour'
   envoiEnCours = true
   try {
-    const ecrire = (version: number | undefined) =>
-      $.tool.call({
-        tool: 'ArtifactData',
-        action: 'set',
-        url: cible.url,
-        collection: 'suivi',
-        doc_id: 'etat',
-        data: { ...contenu, majLe: Date.now() },
-        ...(version !== undefined && { if_version: version }),
-      })
-    const lire = (reponse: { deny?: string; text?: string }) => reponse.deny ?? reponse.text ?? ''
-    // Sans version connue, on en tente une : le refus nomme la version courante.
-    let reponse = lire(await ecrire(cible.version ?? 1))
-    if (!/committed/.test(reponse)) {
-      const actuelle = /now at version (\d+)/.exec(reponse)?.[1]
-      reponse = lire(await ecrire(actuelle === undefined ? undefined : Number(actuelle)))
+    const data = { ...contenu, majLe: Date.now() }
+    // Un outil absent ou en panne répond par une exception : elle devient un texte, jamais une panne du suivi.
+    const appeler = async (appel: Parameters<EngineInterface['tool']['call']>[0]) => {
+      try {
+        const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
+
+        return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
+      } catch (erreur) {
+        return erreur instanceof Error ? erreur.message : String(erreur)
+      }
     }
-    if (!/committed/.test(reponse)) return `page NON mise à jour : ${reponse.slice(0, 300)}`
-    const version = /now at version (\d+)/.exec(reponse)?.[1]
+    type Essai = { version?: string; texte: string }
+    // L'outil Artifact du harnais : sans version connue, on en tente une, le refus nomme la courante.
+    const parArtifact = async (): Promise<Essai> => {
+      const ecrire = (version: number | undefined) =>
+        appeler({
+          tool: 'ArtifactData',
+          action: 'set',
+          url: cible.url,
+          collection: 'suivi',
+          doc_id: 'etat',
+          data,
+          ...(version !== undefined && { if_version: version }),
+        })
+      let texte = await ecrire(cible.version ?? 1)
+      if (!/committed/.test(texte)) {
+        const actuelle = /now at version (\d+)/.exec(texte)?.[1]
+        texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
+      }
+
+      return { texte, version: /committed/.test(texte) ? (/now at version (\d+)/.exec(texte)?.[1] ?? '') : undefined }
+    }
+    // Le serveur MCP claude-artifacts (sessions sans l'outil Artifact) : `db_write` rend
+    // `{"results":[{"version":N}]}`, ou un refus `version_mismatch` qui porte la version courante.
+    const parMcp = async (): Promise<Essai> => {
+      const ecrire = (ifVersion: number | undefined) =>
+        appeler({
+          tool: OUTIL_MCP_ECRIRE,
+          slug: cible.url,
+          ops: [{ op: 'set', path: 'suivi/etat', data, ...(ifVersion !== undefined && { ifVersion }) }],
+        })
+      const ecrite = (texte: string) => /"results"\s*:\s*\[\s*\{\s*"version"\s*:\s*(\d+)/.exec(texte)?.[1]
+      let texte = await ecrire(cible.version)
+      if (ecrite(texte) === undefined) {
+        const actuelle = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
+        texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
+      }
+
+      return { texte, version: ecrite(texte) }
+    }
+    // La voie qui a marché la dernière fois d'abord, l'autre ensuite.
+    const voies = voie === 'mcp' ? (['mcp', 'artifact'] as const) : (['artifact', 'mcp'] as const)
+    const textes: string[] = []
+    let version: string | undefined
+    for (const une of voies) {
+      const essai = await (une === 'mcp' ? parMcp() : parArtifact())
+      if (essai.version !== undefined) {
+        voie = une
+        version = essai.version === '' ? undefined : essai.version
+        break
+      }
+      textes.push(essai.texte)
+    }
+    if (textes.length === voies.length) return `page NON mise à jour : ${textes.filter(Boolean).join(' | ').slice(0, 300)}`
     await update($, page, une => ({ ...une, ...(version !== undefined && { version: Number(version) }) }))
     dernierEnvoi = empreinte
 
@@ -423,7 +477,7 @@ const mettreAJour = async ($: EngineInterface) => {
 }
 
 const demandeDeSuppression = (adresse: string) =>
-  `[suivi-demande] Suivi clos. Supprime la page de suivi ${adresse} (Artifact, action delete ; le propriétaire confirme dans l'application) et préviens-le en une phrase.`
+  `[suivi-demande] Suivi clos. Supprime la page de suivi ${adresse} (${SUPPRIMER} ; le propriétaire confirme dans l'application) et préviens-le en une phrase.`
 
 /**
  * Clôt le suivi : plus de demande, page marquée terminée puis
@@ -544,7 +598,7 @@ export const register: Register = on => {
     const adresse = (await read($, page)).url
     if (adresse !== undefined) return { text: `Le suivi est sur la page ${adresse}` }
     aDemander.push(
-      `[suivi-demande] Le propriétaire demande à voir le suivi et aucune page n'est reliée. Lis puis publie telle quelle ${$.plugin.root}/page/suivi-demande.html (outil Artifact, \`capabilities: {"db": {}, "user": {}}\`, icône \`activity\`), donne son adresse à l'outil ${OUTIL} dans \`page\`, puis donne-lui le lien en une phrase.`,
+      `[suivi-demande] Le propriétaire demande à voir le suivi et aucune page n'est reliée. Lis puis publie telle quelle ${$.plugin.root}/page/suivi-demande.html (${PUBLIER}), donne son adresse à l'outil ${OUTIL} dans \`page\`, puis donne-lui le lien en une phrase.`,
     )
 
     return { text: 'La page de suivi est en cours de publication.' }
