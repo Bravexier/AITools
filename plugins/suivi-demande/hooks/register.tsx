@@ -473,18 +473,68 @@ const restaurer = async ($: EngineInterface) => {
 
 type Cloture = { but: string; motif: string; le: number }
 
-/** L'écriture du serveur MCP claude-artifacts, quand la session n'a pas l'outil `ArtifactData`. */
-const OUTIL_MCP_ECRIRE = 'mcp__claude-artifacts__db_write'
-/** La voie d'écriture qui a marché la dernière fois : une session sans `ArtifactData` ne le retente pas. */
+/** L'écriture du serveur MCP claude-artifacts, quand la session n'a pas l'outil `ArtifactData` : son nom par défaut. */
+type OutilMcp = `mcp__${string}__${string}`
+const OUTIL_MCP_ECRIRE: OutilMcp = 'mcp__claude-artifacts__db_write'
+/** Reconnaît l'écriture d'un serveur MCP d'artifacts dans la liste des outils de la session, quel que soit le nom du serveur. */
+const MOTIF_MCP_ECRIRE = /^mcp__[^_].*artifacts.*__db_write$/
+
+/**
+ * L'identifiant qu'attend le serveur MCP claude-artifacts (`slug`) : ce qui
+ * termine l'adresse de la page (`claude.ai/artifact/{id}`,
+ * `claude.ai/code/artifact/{uuid}`), ou l'adresse telle quelle si ce n'en est
+ * pas une.
+ */
+export const slugDe = (adresse: string): string => {
+  const sans = adresse.trim().replace(/[?#].*$/, '').replace(/\/+$/, '')
+  if (!/^https?:\/\//.test(sans)) return sans
+
+  return sans.slice(sans.lastIndexOf('/') + 1)
+}
+
+/**
+ * Les voies d'écriture que la session offre, lues dans `$.tool.list()` :
+ * `ArtifactData` et/ou l'outil `db_write` d'un serveur MCP d'artifacts. Une
+ * liste illisible ou vide n'exclut rien : on tente les deux.
+ */
+export const voiesOffertes = (noms: readonly string[]): { artifact: boolean; mcp?: OutilMcp } => {
+  if (noms.length === 0) return { artifact: true, mcp: OUTIL_MCP_ECRIRE }
+  const mcp = noms.includes(OUTIL_MCP_ECRIRE)
+    ? OUTIL_MCP_ECRIRE
+    : noms.find((nom): nom is OutilMcp => MOTIF_MCP_ECRIRE.test(nom))
+  const artifact = noms.includes('ArtifactData')
+  // Ni l'un ni l'autre listé : la liste peut dater d'avant la connexion du serveur, on tente quand même.
+  if (!artifact && mcp === undefined) return { artifact: true, mcp: OUTIL_MCP_ECRIRE }
+
+  return { artifact, ...(mcp !== undefined && { mcp }) }
+}
+
+/** La voie d'écriture qui a marché la dernière fois : elle est tentée la première. */
 let voie: 'artifact' | 'mcp' = 'artifact'
-let envoiEnCours = false
+/** L'écriture en cours : la suivante l'attend, au lieu d'être perdue (une clôture pendant un battement). */
+let fileDEnvoi: Promise<unknown> = Promise.resolve()
 let dernierEnvoi = ''
 
+/** Les noms des outils de la session ; aucun si la liste ne se lit pas. */
+const nomsDesOutils = async ($: EngineInterface): Promise<string[]> => {
+  try {
+    return (await $.tool.list()).map(outil => outil.name)
+  } catch {
+    return []
+  }
+}
+
 /** Écrit l'état dans la base de la page publiée ; rend ce qu'il faut en dire. */
-const pousser = async ($: EngineInterface, cloture?: Cloture): Promise<string> => {
+const pousser = ($: EngineInterface, cloture?: Cloture): Promise<string> => {
+  const tour = fileDEnvoi.then(() => envoyer($, cloture))
+  fileDEnvoi = tour.catch(() => undefined)
+
+  return tour
+}
+
+const envoyer = async ($: EngineInterface, cloture?: Cloture): Promise<string> => {
   const cible = await read($, page)
   if (cible.url === undefined) return 'aucune page reliée'
-  if (envoiEnCours) return 'envoi déjà en cours'
   const un = await read($, cadre)
   const contenu = {
     demande: (await read($, suivi)).demande,
@@ -497,79 +547,82 @@ const pousser = async ($: EngineInterface, cloture?: Cloture): Promise<string> =
   }
   const empreinte = JSON.stringify(contenu)
   if (empreinte === dernierEnvoi) return 'page à jour'
-  envoiEnCours = true
-  try {
-    const data = { ...contenu, majLe: Date.now() }
-    // Un outil absent ou en panne répond par une exception : elle devient un texte, jamais une panne du suivi.
-    const appeler = async (appel: Parameters<EngineInterface['tool']['call']>[0]) => {
-      try {
-        const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
+  const data = { ...contenu, majLe: Date.now() }
+  // Un outil absent ou en panne répond par une exception : elle devient un texte, jamais une panne du suivi.
+  const appeler = async (appel: Parameters<EngineInterface['tool']['call']>[0]) => {
+    try {
+      const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
 
-        return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
-      } catch (erreur) {
-        return erreur instanceof Error ? erreur.message : String(erreur)
-      }
+      return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
+    } catch (erreur) {
+      return erreur instanceof Error ? erreur.message : String(erreur)
     }
-    type Essai = { version?: string; texte: string }
-    // L'outil Artifact du harnais : sans version connue, on en tente une, le refus nomme la courante.
-    const parArtifact = async (): Promise<Essai> => {
-      const ecrire = (version: number | undefined) =>
-        appeler({
-          tool: 'ArtifactData',
-          action: 'set',
-          url: cible.url,
-          collection: 'suivi',
-          doc_id: 'etat',
-          data,
-          ...(version !== undefined && { if_version: version }),
-        })
-      let texte = await ecrire(cible.version ?? 1)
-      if (!/committed/.test(texte)) {
-        const actuelle = /now at version (\d+)/.exec(texte)?.[1]
-        texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
-      }
-
-      return { texte, version: /committed/.test(texte) ? (/now at version (\d+)/.exec(texte)?.[1] ?? '') : undefined }
-    }
-    // Le serveur MCP claude-artifacts (sessions sans l'outil Artifact) : `db_write` rend
-    // `{"results":[{"version":N}]}`, ou un refus `version_mismatch` qui porte la version courante.
-    const parMcp = async (): Promise<Essai> => {
-      const ecrire = (ifVersion: number | undefined) =>
-        appeler({
-          tool: OUTIL_MCP_ECRIRE,
-          slug: cible.url,
-          ops: [{ op: 'set', path: 'suivi/etat', data, ...(ifVersion !== undefined && { ifVersion }) }],
-        })
-      const ecrite = (texte: string) => /"results"\s*:\s*\[\s*\{\s*"version"\s*:\s*(\d+)/.exec(texte)?.[1]
-      let texte = await ecrire(cible.version)
-      if (ecrite(texte) === undefined) {
-        const actuelle = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
-        texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
-      }
-
-      return { texte, version: ecrite(texte) }
-    }
-    // La voie qui a marché la dernière fois d'abord, l'autre ensuite.
-    const voies = voie === 'mcp' ? (['mcp', 'artifact'] as const) : (['artifact', 'mcp'] as const)
-    const textes: string[] = []
-    let version: string | undefined
-    for (const une of voies) {
-      const essai = await (une === 'mcp' ? parMcp() : parArtifact())
-      if (essai.version !== undefined) {
-        voie = une
-        version = essai.version === '' ? undefined : essai.version
-        break
-      }
-      textes.push(essai.texte)
-    }
-    if (textes.length === voies.length) return `page NON mise à jour : ${textes.filter(Boolean).join(' | ').slice(0, 300)}`
-    await update($, page, une => ({ ...une, ...(version !== undefined && { version: Number(version) }) }))
-    dernierEnvoi = empreinte
-
-    return 'page à jour'
-  } finally {
-    envoiEnCours = false
   }
+  type Essai = { version?: string; texte: string }
+  // L'outil Artifact du harnais : sans version connue, on en tente une, le refus nomme la courante.
+  const parArtifact = async (): Promise<Essai> => {
+    const ecrire = (version: number | undefined) =>
+      appeler({
+        tool: 'ArtifactData',
+        action: 'set',
+        url: cible.url,
+        collection: 'suivi',
+        doc_id: 'etat',
+        data,
+        ...(version !== undefined && { if_version: version }),
+      })
+    let texte = await ecrire(cible.version ?? 1)
+    if (!/committed/.test(texte)) {
+      const actuelle = /now at version (\d+)/.exec(texte)?.[1]
+      texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
+    }
+
+    return { texte, version: /committed/.test(texte) ? (/now at version (\d+)/.exec(texte)?.[1] ?? '') : undefined }
+  }
+  // Le serveur MCP claude-artifacts (sessions sans l'outil Artifact) : `db_write` prend le `slug`
+  // (l'identifiant qui termine l'adresse, jamais l'adresse entière) et rend
+  // `{"results":[{"version":N}]}`, ou un refus `version_mismatch` qui porte la version courante.
+  const parMcp = async (): Promise<Essai> => {
+    const ecrire = (ifVersion: number | undefined) =>
+      appeler({
+        tool: outilMcp,
+        slug: slugDe(cible.url ?? ''),
+        ops: [{ op: 'set', path: 'suivi/etat', data, ...(ifVersion !== undefined && { ifVersion }) }],
+      })
+    const ecrite = (texte: string) => /"results"\s*:\s*\[\s*\{\s*"version"\s*:\s*(\d+)/.exec(texte)?.[1]
+    let texte = await ecrire(cible.version)
+    if (ecrite(texte) === undefined) {
+      const actuelle = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
+      texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
+    }
+
+    return { texte, version: ecrite(texte) }
+  }
+  // Les voies que la session offre ; celle qui a marché la dernière fois d'abord.
+  const offertes = voiesOffertes(await nomsDesOutils($))
+  const outilMcp = offertes.mcp ?? OUTIL_MCP_ECRIRE
+  const voies = (voie === 'mcp' ? (['mcp', 'artifact'] as const) : (['artifact', 'mcp'] as const)).filter(une =>
+    une === 'mcp' ? offertes.mcp !== undefined : offertes.artifact,
+  )
+  // Chaque refus est gardé à part et coupé à part : le long refus de l'une ne cache plus celui de l'autre.
+  const refus: string[] = []
+  let version: string | undefined
+  let ecrite = false
+  for (const une of voies) {
+    const essai = await (une === 'mcp' ? parMcp() : parArtifact())
+    if (essai.version !== undefined) {
+      voie = une
+      version = essai.version === '' ? undefined : essai.version
+      ecrite = true
+      break
+    }
+    refus.push(`${une === 'mcp' ? outilMcp : 'ArtifactData'} : ${essai.texte.replace(/\s+/g, ' ').trim().slice(0, 240) || 'aucune réponse'}`)
+  }
+  if (!ecrite) return `page NON mise à jour : ${refus.join(' | ')}`
+  await update($, page, une => ({ ...une, ...(version !== undefined && { version: Number(version) }) }))
+  dernierEnvoi = empreinte
+
+  return 'page à jour'
 }
 
 /** Relève ce qui a bougé et l'écrit : appelé au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */

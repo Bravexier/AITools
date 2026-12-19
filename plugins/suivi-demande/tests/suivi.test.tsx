@@ -11,6 +11,8 @@ import {
   etapesDe,
   installationDe,
   lireCompteur,
+  slugDe,
+  voiesOffertes,
 } from '../hooks/register'
 
 const OUTIL = 'mcp__suivi-demande__suivre'
@@ -33,6 +35,8 @@ type Monde = {
   env?: Record<string, string>
   /** Session sans l'outil `ArtifactData` : seul le serveur MCP claude-artifacts écrit dans la page. */
   sansArtifactData?: boolean
+  /** Session sans aucune voie d'écriture : les deux outils refusent. */
+  sansEcriture?: boolean
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -92,8 +96,19 @@ const monde = (on: On, un: Monde) => {
 
     return { text: e.text }
   })
+  // Les outils de la session, tels que `$.tool.list()` les rend.
+  on('tool.list', () => ({
+    value: [
+      ...(un.sansArtifactData ? [] : [{ name: 'ArtifactData', description: 'Base d’une page', mcp: false }]),
+      { name: 'mcp__claude-artifacts__db_write', description: 'Écrit dans la base', mcp: true },
+      { name: OUTIL, description: 'Suivi', mcp: true },
+    ],
+  }))
   on('tool.call', { tool: 'ArtifactData' }, (_, e) => {
-    if (un.sansArtifactData) throw new Error('No such tool available: ArtifactData')
+    if (un.sansArtifactData || un.sansEcriture)
+      throw new Error(
+        'suivi-demande: $.tool.call: no tool named "ArtifactData" in this session. The MCP server \'claude-artifacts\' replaced the built-in Artifact tools here. Call its tools instead, such as mcp__claude-artifacts__db_get; $.tool.list() gives their names. Their arguments and results differ.',
+      )
     ecritures.push(e as Record<string, unknown>)
 
     const dit = `committed; now at version ${ecritures.length + 1}`
@@ -103,6 +118,13 @@ const monde = (on: On, un: Monde) => {
   // Le serveur MCP claude-artifacts, tel qu'il répond : une version par document, un refus qui porte la courante.
   let versionMcp = 0
   on('tool.call', { tool: 'mcp__claude-artifacts__db_write' }, (_, e) => {
+    const { slug } = e as unknown as { slug: string }
+    // Le serveur attend l'identifiant de la page, jamais son adresse entière.
+    if (un.sansEcriture || slug.includes('/')) {
+      const refus = JSON.stringify({ error: { code: 'not_found', status: 404, message: `no artifact ${slug}` } })
+
+      return { result: refus, text: refus }
+    }
     const op = (e as unknown as { ops: { op: string; path: string; data: unknown; ifVersion?: number }[] }).ops[0]!
     if (versionMcp > 0 && op.ifVersion !== versionMcp) {
       const refus = JSON.stringify({ error: { code: 'version_mismatch', status: 409, version: versionMcp } })
@@ -110,7 +132,7 @@ const monde = (on: On, un: Monde) => {
       return { result: refus, text: refus }
     }
     versionMcp += 1
-    ecritures.push({ ...op, voie: 'mcp' })
+    ecritures.push({ ...op, voie: 'mcp', slug })
     const dit = JSON.stringify({ results: [{ version: versionMcp }] })
 
     return { result: dit, text: dit }
@@ -520,7 +542,7 @@ test('sans l’outil ArtifactData, la page s’écrit par le serveur MCP claude-
   const reliee = await $.tool.call({ tool: OUTIL, page: PAGE })
   expect(reliee.deny ?? reliee.isError).toBeUndefined()
   expect(dit(reliee)).toMatch(/page à jour/)
-  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', op: 'set', path: 'suivi/etat' })
+  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', op: 'set', path: 'suivi/etat', slug: '00000000-0000-4000-8000-000000000000' })
   expect((ecritures.at(-1)?.data as { demande: { but: string } }).demande.but).toBe('Ajouter un panneau de suivi')
 
   // L'écriture suivante porte la version que le serveur a rendue.
@@ -528,6 +550,43 @@ test('sans l’outil ArtifactData, la page s’écrit par le serveur MCP claude-
   expect(dit(suite)).toMatch(/page à jour/)
   expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 1 })
   expect(ecritures.filter(une => une.voie === 'mcp')).toHaveLength(2)
+})
+
+test('le slug d’une page et les voies d’écriture se déduisent', () => {
+  expect(slugDe(PAGE)).toBe('00000000-0000-4000-8000-000000000000')
+  expect(slugDe('https://claude.ai/artifact/GJzASWrGhaq5Z8fjB3TZ7t/?x=1#a')).toBe('GJzASWrGhaq5Z8fjB3TZ7t')
+  expect(slugDe('GJzASWrGhaq5Z8fjB3TZ7t')).toBe('GJzASWrGhaq5Z8fjB3TZ7t')
+  // Session cloud du 2026-12-19 : pas d'ArtifactData, le serveur claude-artifacts seul.
+  expect(voiesOffertes(['Read', 'mcp__claude-artifacts__db_get', 'mcp__claude-artifacts__db_write'])).toEqual({
+    artifact: false,
+    mcp: 'mcp__claude-artifacts__db_write',
+  })
+  expect(voiesOffertes(['ArtifactData', 'Read'])).toEqual({ artifact: true })
+  expect(voiesOffertes(['ArtifactData', 'mcp__claude_artifacts__db_write'])).toEqual({
+    artifact: true,
+    mcp: 'mcp__claude_artifacts__db_write',
+  })
+  // Liste vide, ou aucune des deux voies : on tente les deux.
+  expect(voiesOffertes([])).toEqual({ artifact: true, mcp: 'mcp__claude-artifacts__db_write' })
+  expect(voiesOffertes(['Read'])).toEqual({ artifact: true, mcp: 'mcp__claude-artifacts__db_write' })
+})
+
+test('sans ArtifactData listé, la page ne le tente pas ; un échec montre le refus de chaque voie', async ($, on) => {
+  // Bug du 2026-12-19 : le slug passé était l'adresse entière, et le refus du serveur MCP restait caché
+  // derrière celui d'ArtifactData, coupé à 300 caractères.
+  const { ecritures } = monde(on, { estCloud: true, sansArtifactData: true })
+  await demarrer($)
+  await $.tool.call({ ...DEMANDE, page: PAGE })
+  expect(ecritures.every(une => une.voie === 'mcp')).toBe(true)
+  expect(ecritures).toHaveLength(1)
+})
+
+test('quand aucune voie n’écrit, la réponse cite les deux refus', async ($, on) => {
+  monde(on, { estCloud: true, sansEcriture: true })
+  await demarrer($)
+  const reponse = await $.tool.call({ ...DEMANDE, page: PAGE })
+  expect(reponse.deny ?? reponse.isError).toBeUndefined()
+  expect(dit(reponse)).toMatch(/page NON mise à jour : ArtifactData : .*\| mcp__claude-artifacts__db_write : .*not_found/)
 })
 
 test('le plan passe à la page : vagues, dépendances, avancement, état bloqué', async ($, on) => {
