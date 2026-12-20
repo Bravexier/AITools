@@ -16,7 +16,9 @@ Une seule vue, en local comme en cloud : la **page publiée** (`page/suivi-deman
 - la voie se choisit dans la liste des outils de la session (`$.tool.list()`) : sans `ArtifactData` listé, il n'est pas tenté ; l'outil `db_write` d'un serveur d'artifacts est reconnu quel que soit le nom du serveur ;
 - le serveur MCP reçoit le `slug` de la page, l'identifiant qui termine son adresse, et le document `suivi/etat` ;
 - les écritures passent l'une après l'autre : une clôture pendant une écriture en cours n'est plus perdue ;
-- une écriture impossible se signale dans la réponse de l'outil `suivre`, sans le faire échouer, avec le refus de chaque voie (« page NON mise à jour : ArtifactData : … | mcp__claude-artifacts__db_write : … »).
+- un document déjà écrit exige sa version (`ifVersion`) : quand le mod ne la connaît pas, ou qu'elle est périmée, il la relit par `db_get` du même serveur, puis réécrit ;
+- un appel d'écriture sans réponse au bout de 30 s compte pour un refus : la file d'écriture ne reste plus bloquée, et une seule écriture y attend son tour (elle lit l'état au moment de partir) ;
+- une écriture impossible se signale dans la réponse de l'outil `suivre`, sans le faire échouer, avec le refus entier de chaque voie, jamais coupé (« page NON mise à jour : ArtifactData : … | mcp__claude-artifacts__db_write : … ; db_get : … ; nouvel essai (ifVersion …) : … »).
 
 Depuis la version 1.2.0, le mod n'ouvre plus de panneau texte : il doublait la page. Un panneau resté ouvert d'une version précédente se referme au démarrage de la session.
 

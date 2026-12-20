@@ -513,7 +513,34 @@ export const voiesOffertes = (noms: readonly string[]): { artifact: boolean; mcp
 let voie: 'artifact' | 'mcp' = 'artifact'
 /** L'écriture en cours : la suivante l'attend, au lieu d'être perdue (une clôture pendant un battement). */
 let fileDEnvoi: Promise<unknown> = Promise.resolve()
+/** L'écriture en file qui n'est pas encore partie, et la clôture qu'elle portera. */
+let enAttente: Promise<string> | undefined
+let clotureEnAttente: Cloture | undefined
 let dernierEnvoi = ''
+
+/**
+ * Le temps laissé à chaque appel d'outil d'écriture : au-delà, l'appel compte
+ * pour un refus « sans réponse ». Un outil resté en suspens (outil MCP différé,
+ * serveur muet) bloquait sinon la file, et plus rien n'était écrit.
+ */
+export const DELAI_OUTIL_MS = 30_000
+
+/** La version d'un document dans une réponse du serveur MCP : `version` à la racine, dans `results[0]`, `doc` ou `error`. */
+export const versionDans = (texte: string): number | undefined => {
+  try {
+    const lu = JSON.parse(texte) as Record<string, unknown>
+    const candidats = [lu, (lu.results as unknown[] | undefined)?.[0], lu.doc, lu.document, lu.error]
+    for (const un of candidats) {
+      const v = (un as { version?: unknown } | undefined)?.version
+      if (typeof v === 'number' && Number.isInteger(v)) return v
+    }
+  } catch {
+    // Pas du JSON : le motif ci-dessous.
+  }
+  const trouve = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
+
+  return trouve === undefined ? undefined : Number(trouve)
+}
 
 /** Les noms des outils de la session ; aucun si la liste ne se lit pas. */
 const nomsDesOutils = async ($: EngineInterface): Promise<string[]> => {
@@ -526,7 +553,19 @@ const nomsDesOutils = async ($: EngineInterface): Promise<string[]> => {
 
 /** Écrit l'état dans la base de la page publiée ; rend ce qu'il faut en dire. */
 const pousser = ($: EngineInterface, cloture?: Cloture): Promise<string> => {
-  const tour = fileDEnvoi.then(() => envoyer($, cloture))
+  // Une clôture n'est jamais perdue : la prochaine écriture qui part la porte.
+  if (cloture !== undefined) clotureEnAttente = cloture
+  // Une écriture attend déjà son tour : elle lira l'état au moment de partir, inutile d'en ajouter une.
+  // Sans cela, le battement (5 s) empilait plus vite qu'un outil lent (jusqu'au délai) ne dépilait.
+  if (enAttente !== undefined) return enAttente
+  const tour = fileDEnvoi.then(() => {
+    enAttente = undefined
+    const portee = clotureEnAttente
+    clotureEnAttente = undefined
+
+    return envoyer($, portee)
+  })
+  enAttente = tour
   fileDEnvoi = tour.catch(() => undefined)
 
   return tour
@@ -549,13 +588,27 @@ const envoyer = async ($: EngineInterface, cloture?: Cloture): Promise<string> =
   if (empreinte === dernierEnvoi) return 'page à jour'
   const data = { ...contenu, majLe: Date.now() }
   // Un outil absent ou en panne répond par une exception : elle devient un texte, jamais une panne du suivi.
+  // Un appel qui ne répond pas dans le délai devient un refus « sans réponse » : la file d'écriture continue.
   const appeler = async (appel: Parameters<EngineInterface['tool']['call']>[0]) => {
+    // L'horloge du moteur, pas `setTimeout` : elle suit l'horloge simulée des tests.
+    let minuteur: unknown
+    const muet = new Promise<string>(resoudre => {
+      minuteur = $.clock.after(DELAI_OUTIL_MS, () => resoudre(`sans réponse après ${DELAI_OUTIL_MS / 1000} s`))
+    })
     try {
-      const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
+      return await Promise.race([
+        (async () => {
+          const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
 
-      return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
+          return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
+        })(),
+        muet,
+      ])
     } catch (erreur) {
       return erreur instanceof Error ? erreur.message : String(erreur)
+    } finally {
+      // Le minuteur s'annule s'il le permet ; sinon il se déclenche plus tard sur une promesse déjà tranchée, sans effet.
+      if (typeof minuteur === 'function') (minuteur as () => void)()
     }
   }
   type Essai = { version?: string; texte: string }
@@ -581,22 +634,34 @@ const envoyer = async ($: EngineInterface, cloture?: Cloture): Promise<string> =
   }
   // Le serveur MCP claude-artifacts (sessions sans l'outil Artifact) : `db_write` prend le `slug`
   // (l'identifiant qui termine l'adresse, jamais l'adresse entière) et rend
-  // `{"results":[{"version":N}]}`, ou un refus `version_mismatch` qui porte la version courante.
+  // `{"results":[{"version":N}]}`. Un document existant exige `ifVersion` : sans version connue, ou
+  // périmée, on relit la courante par `db_get` (même serveur), puis on réécrit avec elle.
   const parMcp = async (): Promise<Essai> => {
+    const slug = slugDe(cible.url ?? '')
     const ecrire = (ifVersion: number | undefined) =>
       appeler({
         tool: outilMcp,
-        slug: slugDe(cible.url ?? ''),
+        slug,
         ops: [{ op: 'set', path: 'suivi/etat', data, ...(ifVersion !== undefined && { ifVersion }) }],
       })
     const ecrite = (texte: string) => /"results"\s*:\s*\[\s*\{\s*"version"\s*:\s*(\d+)/.exec(texte)?.[1]
     let texte = await ecrire(cible.version)
-    if (ecrite(texte) === undefined) {
-      const actuelle = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
-      texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
+    if (ecrite(texte) !== undefined || /sans réponse après/.test(texte)) return { texte, version: ecrite(texte) }
+    // La version courante : celle du refus s'il la porte, sinon celle que `db_get` rend.
+    let actuelle = versionDans(texte)
+    let lecture = ''
+    if (actuelle === undefined || actuelle === cible.version) {
+      lecture = await appeler({ tool: outilMcp.replace(/__db_write$/, '__db_get') as OutilMcp, slug, path: 'suivi/etat' })
+      actuelle = versionDans(lecture)
     }
+    const premier = texte
+    texte = await ecrire(actuelle)
+    if (ecrite(texte) !== undefined) return { texte, version: ecrite(texte) }
 
-    return { texte, version: ecrite(texte) }
+    // Les trois réponses, pour qu'un échec se comprenne sans rejouer l'appel.
+    return {
+      texte: `${premier} ; db_get : ${lecture || '(non appelé)'} ; nouvel essai (ifVersion ${actuelle ?? 'absent'}) : ${texte}`,
+    }
   }
   // Les voies que la session offre ; celle qui a marché la dernière fois d'abord.
   const offertes = voiesOffertes(await nomsDesOutils($))
@@ -616,7 +681,8 @@ const envoyer = async ($: EngineInterface, cloture?: Cloture): Promise<string> =
       ecrite = true
       break
     }
-    refus.push(`${une === 'mcp' ? outilMcp : 'ArtifactData'} : ${essai.texte.replace(/\s+/g, ' ').trim().slice(0, 240) || 'aucune réponse'}`)
+    // Le refus entier : le couper cachait la cause (session du 2026-12-20).
+    refus.push(`${une === 'mcp' ? outilMcp : 'ArtifactData'} : ${essai.texte.replace(/\s+/g, ' ').trim() || 'aucune réponse'}`)
   }
   if (!ecrite) return `page NON mise à jour : ${refus.join(' | ')}`
   await update($, page, une => ({ ...une, ...(version !== undefined && { version: Number(version) }) }))
