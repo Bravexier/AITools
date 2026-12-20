@@ -11,6 +11,7 @@ import {
   etapesDe,
   installationDe,
   lireCompteur,
+  DELAI_OUTIL_MS,
   slugDe,
   voiesOffertes,
 } from '../hooks/register'
@@ -37,6 +38,12 @@ type Monde = {
   sansArtifactData?: boolean
   /** Session sans aucune voie d'écriture : les deux outils refusent. */
   sansEcriture?: boolean
+  /** Le document `suivi/etat` existe déjà à cette version, et le refus de `db_write` ne la dit pas : seul `db_get` la donne. */
+  versionMcpCachee?: number
+  /** `db_write` ne répond jamais (outil différé resté en suspens). */
+  mcpMuet?: boolean
+  /** Longueur du refus de `db_write`, pour vérifier qu'il remonte entier. */
+  refusLong?: number
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -116,18 +123,32 @@ const monde = (on: On, un: Monde) => {
     return { result: dit, text: dit }
   })
   // Le serveur MCP claude-artifacts, tel qu'il répond : une version par document, un refus qui porte la courante.
-  let versionMcp = 0
+  let versionMcp = un.versionMcpCachee ?? 0
+  const lectures: Record<string, unknown>[] = []
+  on('tool.call', { tool: 'mcp__claude-artifacts__db_get' }, (_, e) => {
+    lectures.push(e as Record<string, unknown>)
+    const dit = JSON.stringify({ path: 'suivi/etat', version: versionMcp, data: { demande: null } })
+
+    return { result: dit, text: dit }
+  })
   on('tool.call', { tool: 'mcp__claude-artifacts__db_write' }, (_, e) => {
+    if (un.mcpMuet) return new Promise<never>(() => undefined)
     const { slug } = e as unknown as { slug: string }
     // Le serveur attend l'identifiant de la page, jamais son adresse entière.
     if (un.sansEcriture || slug.includes('/')) {
-      const refus = JSON.stringify({ error: { code: 'not_found', status: 404, message: `no artifact ${slug}` } })
+      const message = un.refusLong === undefined ? `no artifact ${slug}` : `${'x'.repeat(un.refusLong)} FIN-DU-REFUS`
+      const refus = JSON.stringify({ error: { code: 'not_found', status: 404, message } })
 
       return { result: refus, text: refus }
     }
     const op = (e as unknown as { ops: { op: string; path: string; data: unknown; ifVersion?: number }[] }).ops[0]!
     if (versionMcp > 0 && op.ifVersion !== versionMcp) {
-      const refus = JSON.stringify({ error: { code: 'version_mismatch', status: 409, version: versionMcp } })
+      // Avec `versionMcpCachee`, le refus ne dit pas la version courante (forme vue le 2026-12-20).
+      const refus = JSON.stringify({
+        error: un.versionMcpCachee === undefined
+          ? { code: 'version_mismatch', status: 409, version: versionMcp }
+          : { code: 'precondition_failed', status: 412, message: 'ifVersion required for an existing document' },
+      })
 
       return { result: refus, text: refus }
     }
@@ -141,7 +162,7 @@ const monde = (on: On, un: Monde) => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
 
-  return { ecritures, soumis, fermes, ouverts, temps, lus }
+  return { ecritures, soumis, fermes, ouverts, temps, lus, lectures }
 }
 
 const DEMANDE = {
@@ -550,6 +571,47 @@ test('sans l’outil ArtifactData, la page s’écrit par le serveur MCP claude-
   expect(dit(suite)).toMatch(/page à jour/)
   expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 1 })
   expect(ecritures.filter(une => une.voie === 'mcp')).toHaveLength(2)
+})
+
+test('un document déjà écrit : la version courante se relit par db_get, puis l’écriture passe', async ($, on) => {
+  // Session MaverickCenter du 2026-12-20 : suivi/etat était à la version 99, la page venait d'être reliée
+  // (version inconnue du mod), et le refus de db_write ne portait pas la version courante.
+  const { ecritures, lectures } = monde(on, { estCloud: true, sansArtifactData: true, versionMcpCachee: 99 })
+  await demarrer($)
+  const reliee = await $.tool.call({ ...DEMANDE, page: PAGE })
+  expect(dit(reliee)).toMatch(/page à jour/)
+  expect(lectures.at(-1)).toMatchObject({ slug: '00000000-0000-4000-8000-000000000000', path: 'suivi/etat' })
+  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 99 })
+  const suite = await $.tool.call({ tool: OUTIL, phase: 'developpement' })
+  expect(dit(suite)).toMatch(/page à jour/)
+  expect(ecritures.at(-1)).toMatchObject({ voie: 'mcp', ifVersion: 100 })
+})
+
+test('le refus de chaque voie remonte entier, jamais coupé', async ($, on) => {
+  monde(on, { estCloud: true, sansEcriture: true, refusLong: 900 })
+  await demarrer($)
+  const reponse = await $.tool.call({ ...DEMANDE, page: PAGE })
+  expect(dit(reponse)).toMatch(/ArtifactData : .+ \| mcp__claude-artifacts__db_write : .*x{900} FIN-DU-REFUS/)
+})
+
+/** Avance l'horloge simulée par pas d'une seconde : un minuteur posé en cours de route se déclenche aussi. */
+const avancer = async (temps: { advance: (ms: number) => Promise<unknown> }, ms: number) => {
+  for (let fait = 0; fait < ms; fait += 1000) await temps.advance(1000)
+}
+
+test('un outil d’écriture qui ne répond jamais ne bloque pas les écritures suivantes', async ($, on) => {
+  // Session du 2026-12-20 : « envoi déjà en cours » est resté vrai, plus rien n'était écrit.
+  const { temps } = monde(on, { estCloud: true, sansArtifactData: true, mcpMuet: true })
+  await demarrer($)
+  const premiere = $.tool.call({ ...DEMANDE, page: PAGE })
+  await avancer(temps, DELAI_OUTIL_MS)
+  await premiere
+  expect(dit(await premiere)).toMatch(/page NON mise à jour : .*db_write : sans réponse après 30 s/)
+  // La file n'est pas restée bloquée : l'écriture suivante est tentée, et échoue à son tour au délai.
+  const seconde = $.tool.call({ tool: OUTIL, phase: 'developpement' })
+  // Au plus une écriture du battement passe devant : deux délais suffisent, pas une file sans fin.
+  await avancer(temps, DELAI_OUTIL_MS * 2)
+  expect(dit(await seconde)).toMatch(/page NON mise à jour : .*sans réponse après 30 s/)
 })
 
 test('le slug d’une page et les voies d’écriture se déduisent', () => {
