@@ -1,0 +1,58 @@
+/* ---------- Démarrage : la base, puis tout ce qui se redessine quand elle change ---------- */
+{
+  let app = null, fiches = {}, recu = { app:false, fiches:false }, prevu = 0;
+
+  /** Ce que la page dit quand elle n'a rien à dessiner : chargement, panne, ou rien en cours. */
+  const annoncer = (titre, suite, etat = 'repos') => {
+    const v = $('#vide'); v.hidden = !titre;
+    if (titre) ecrire(v, `${tete(etat, true).replace('<svg', '<svg width="84" height="84"')}<b>${esc(titre)}</b><span>${esc(suite)}</span>`);
+  };
+
+  function redessiner() {
+    if (!recu.app || !recu.fiches) return;
+    TACHES = tachesDe(app, fiches, Date.now());
+    leverLesFiltresVides();
+    const { estPerimee, minutes } = fraicheur(app, Date.now()), repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' : '';
+    $('#alerte').hidden = !estPerimee || !app;
+    if (estPerimee && app) ecrire($('#alerte'), `Dernières nouvelles il y a ${duree(minutes)} : le PC est éteint, ou aucune conversation n’y est ouverte.`);
+    $('#fraicheur').textContent = !app ? 'Aucune nouvelle encore' : estPerimee ? 'Pas à jour' : 'À jour' + (repos ? ', ' + repos : '');
+    const j = app?.jauge, p = Math.max(0, Math.min(100, Math.round(j?.pourcent)));
+    ecrire($('#limite'), Number.isFinite(p) ? `<span>Limite<span> de la semaine</span></span> <i style="--p:${p}%"></i><b>${p}&nbsp;%</b>` : '');
+    $('#limite').title = j?.remiseAZero > Date.now() ? 'Remise à zéro ' + quand(j.remiseAZero) : '';
+    if (!app && !TACHES.length) annoncer('Rien reçu pour l’instant', 'Aucune conversation n’a encore écrit ici. Tape /suivi dans l’une d’elles : elle dira pourquoi.');
+    else annoncer(TACHES.length ? '' : 'Rien en cours', repos ? repos[0].toUpperCase() + repos.slice(1) + '.' : 'Aucune conversation ouverte.');
+    $('#scene').classList.toggle('sans-tache', !TACHES.length);
+    dessinerBarre(); if (page.vue) vues[page.vue].maj(); if (page.choisie) dessinerDetail();
+  }
+  // Plusieurs documents changent souvent ensemble : un seul dessin pour tous.
+  const bientot = () => { if (!prevu) prevu = setTimeout(() => { prevu = 0; redessiner(); }, 60); };
+
+  const panne = () => {
+    if (recu.app) return void setTimeout(brancher, 15e3);   // on garde à l'écran les dernières nouvelles
+    annoncer('La base de cette page ne répond pas', 'Nouvel essai dans 15 secondes. Si ça dure, recharge la page.', 'bloque'); setTimeout(brancher, 15e3);
+  };
+  async function brancher() {
+    if (!window.claude?.use) {   // ouverte depuis le disque : des données inventées
+      await new Promise((ok, non) => { const s = document.createElement('script'); s.src = 'exemple.js'; s.onload = ok; s.onerror = non; document.head.append(s); }).catch(() => {});
+      if (typeof exemple !== 'function') return annoncer('Cette page se lit dans Claude', 'Ouvre-la depuis claude.ai ou l’application.', 'bloque');
+      ({ app, fiches } = exemple()); recu = { app:true, fiches:true }; return redessiner();
+    }
+    try {
+      const db = await window.claude.use('db'); if (!db) return panne();
+      let estTombee = false; const tomber = () => { if (!estTombee) { estTombee = true; stops.forEach(s => s?.()); panne(); } }, stops = [];
+      stops.push(db.doc('app/etat').onSnapshot(s => { app = s.exists ? s.data() : null; recu.app = true; bientot(); }, tomber));
+      stops.push(db.collection('sessions').onSnapshot(s => { fiches = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); recu.fiches = true; bientot(); }, tomber));
+    } catch { panne(); }
+  }
+
+  $('#domaine').onchange = e => filtrer('domaine', e.target.value);
+  $('#comptes').onclick = e => { const b = e.target.closest('button'); if (b) filtrer('etat', page.etat === b.dataset.etat ? '' : b.dataset.etat); };
+  $('#vue').onclick = () => montrer(page.vue === 'plateau' ? 'carte' : 'plateau');
+  addEventListener('hashchange', () => montrer(location.hash.slice(1), true));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && page.choisie) choisir(null); });
+  annoncer('Lecture de tes conversations', 'Un instant.', 'travail');
+  setTimeout(() => { if (!recu.app || !recu.fiches) annoncer('Toujours rien reçu', 'La page continue d’essayer. Si ça dure, recharge-la.', 'travail'); }, 10e3);
+  montrer(location.hash.slice(1) || 'carte', true);
+  brancher();
+  setInterval(redessiner, 20e3);   // les durées avancent, et des nouvelles trop vieilles se voient
+}

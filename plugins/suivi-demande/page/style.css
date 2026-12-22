@@ -1,0 +1,148 @@
+/* La nuit et le néon violet font le décor. Les couleurs d'état ne servent qu'aux androïdes, à leurs câbles
+   et à leurs stations : bleu travaille, jaune t'attend, vert a fini, rouge est bloqué, gris ne fait rien. */
+:root{
+  --nuit:#07060f; --nuit2:#100c20; --encre:#eceaf6; --sourd:#aaa7c8; --neon:#a45cff; --trait:rgba(164,92,255,.42);
+  --bleu:#2fc4ff; --jaune:#ffd23d; --vert:#3dff9a; --rouge:#ff5a69; --gris:#8b8fb8;
+  --titre:"Oxanium","Bahnschrift","Segoe UI",sans-serif;
+  --texte:"Barlow Semi Condensed","Arial Narrow","Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;position:relative;
+  background:var(--nuit);color:var(--encre);font:400 15px/1.35 var(--texte)}
+button,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:left;cursor:pointer}
+:focus-visible{outline:2px solid var(--encre);outline-offset:3px}
+.lu{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.e-travail{--c:var(--bleu)} .e-attente{--c:var(--jaune)} .e-fini{--c:var(--vert)} .e-bloque{--c:var(--rouge)} .e-programmee,.e-pause,.e-repos{--c:var(--gris)}
+
+/* Hologramme : la forme à coins coupés est peinte derrière, pour laisser dépasser le bras levé et le contour de focus. */
+.holo{position:relative;isolation:isolate;--k:12px}
+.holo::before,.holo::after{content:"";position:absolute;z-index:-1;
+  clip-path:polygon(0 0,calc(100% - var(--k)) 0,100% var(--k),100% 100%,var(--k) 100%,0 calc(100% - var(--k)))}
+.holo::before{inset:0;background:var(--c)}
+.holo::after{inset:1.2px;background:linear-gradient(color-mix(in srgb,var(--c) 27%,#0a0818),color-mix(in srgb,var(--c) 10%,#0a0818))}
+
+/* Tête-écran, reprise de l'androïde 3D */
+.tete{display:block;overflow:visible;flex:none}
+.tete .coque{fill:#e9ecf7} .tete .oreille{fill:#aab0d2} .tete .cadre{fill:#0d1022} .tete .ecran,.tete .led{fill:var(--c)}
+.tete .antenne{stroke:#aab0d2;stroke-width:2.4} .tete .trait{fill:#071426} .tete .fil{fill:none;stroke:#071426;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.tete.claude .coque{fill:#b9abff} .tete.claude .oreille{fill:#8674dd}
+.tete:is(.e-programmee,.e-pause,.e-repos) .coque{fill:#8d92b6} .tete:is(.e-programmee,.e-pause,.e-repos).claude .coque{fill:#8f84c9}
+.tete:is(.e-programmee,.e-pause,.e-repos) .oreille{fill:#666b92}
+.tete:is(.e-programmee,.e-pause,.e-repos) .ecran{fill:#2b3056} .tete:is(.e-programmee,.e-pause,.e-repos) .fil{stroke:#9ea4d0}
+.tete .main{fill:#e9ecf7;transform-origin:64px 48px} .tete.claude .main{fill:#b9abff}
+.anneau{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}
+.anneau circle{fill:none;stroke-width:3} .anneau .fond{stroke:color-mix(in srgb,var(--c) 26%,transparent)} .anneau .fait{stroke:var(--c);stroke-linecap:round}
+.buste{position:relative;display:grid;place-items:center;flex:none}
+
+/* Barre de l'outil */
+#barre{display:flex;align-items:center;gap:8px 22px;padding:9px 16px;background:#150d2a;border-bottom:1px solid var(--trait)}
+#titre{flex:none;margin-right:6px} #titre h1{margin:0;font:700 20px/1.1 var(--titre)} #titre p{margin:3px 0 0;color:var(--sourd);font-size:13.5px;line-height:1.1}
+#vue{position:relative;isolation:isolate;flex:none;min-width:96px;min-height:38px;padding:0 16px;text-align:center;font:700 15px var(--titre);color:#0b0618} #vue::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--neon);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px))} #vue:hover::before{background:#b87dff}
+#comptes{display:flex;flex-wrap:wrap;gap:2px 6px}
+#comptes button{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px 0 6px;border-radius:4px;font-size:15px;color:var(--sourd)}
+#comptes button b{font:700 18px var(--titre);color:var(--encre)}
+#comptes button:hover{background:rgba(164,92,255,.13)}
+#comptes button[aria-pressed=true]{background:color-mix(in srgb,var(--c) 20%,transparent);box-shadow:inset 0 -2px var(--c);color:var(--encre)}
+.domaine{margin-left:auto}
+select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid var(--trait);border-radius:4px;font-size:15px;max-width:100%}
+#limite{display:flex;align-items:center;gap:9px;color:var(--sourd);white-space:nowrap}
+#limite b{color:var(--encre);font:600 15px var(--titre)}
+#limite i{width:92px;height:5px;background:#2a2447;position:relative} #limite i::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--encre)}
+
+.domaine[hidden]+#limite{margin-left:auto}
+#alerte{margin:0;padding:8px 16px;background:#3a2c06;color:#ffe08a;border-bottom:1px solid #7a5d10}
+#scene{position:relative;flex:1;min-height:0;overflow:hidden}
+#scene>section{position:absolute;inset:0}
+#vide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0;padding:24px;text-align:center;color:var(--sourd);background:var(--nuit)}
+#vide .tete{margin-bottom:14px} #vide b{font:700 22px/1.15 var(--titre);color:var(--encre)} #vide span{max-width:44ch;font-size:16px}
+
+/* ---------- Carte ---------- */
+#v-carte{overflow:auto;background:radial-gradient(ellipse 46% 60% at var(--tx,50%) 50%,rgba(122,62,220,.2),transparent 72%)}
+.monde{position:relative;transform-origin:0 0}
+.cables{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.cables path{fill:none;stroke:var(--c);stroke-linecap:round}
+.cables .halo{stroke-width:9;opacity:.1} .cables circle{fill:var(--c)} .cables .calme circle{opacity:.75} .cables .fil{stroke-width:1.8;opacity:.62}
+.cables .flux{stroke-width:3.4;stroke-dasharray:13 47;stroke:color-mix(in srgb,var(--c) 55%,#fff);animation:flux 1.7s linear infinite}
+.cables .retour .flux{animation-direction:reverse}
+.cables .calme{--c:#8a63d6} .cables .calme .fil{opacity:.5;stroke-width:1.5}
+.cables .dort .fil{stroke-dasharray:2 7;opacity:.6} .cables .rendu .fil{opacity:.55;stroke-width:1.5}
+@keyframes flux{to{stroke-dashoffset:-60}}
+.zone{position:absolute;font:600 15px var(--titre);color:#c3a0ff;white-space:nowrap}
+/* le médaillon déborde du cadre : ce sont les androïdes qu'on doit voir en premier */
+.noeud{position:absolute;display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;align-items:center;padding:9px 14px 9px 0;min-height:70px}
+.noeud .buste{width:78px;height:78px;margin:-6px 0 -6px -24px;background:var(--nuit);border-radius:50%} .noeud .tete{width:54px;height:54px}
+.noeud b{display:block;font:700 16.5px/1.15 var(--titre)} .noeud .el{display:block;margin-top:3px;font-weight:600;font-size:14px;line-height:1.2;color:color-mix(in srgb,var(--c) 82%,#fff)}
+.noeud .ac{display:block;margin-top:2px;font-size:14px;line-height:1.18;color:var(--sourd)}
+.noeud:hover::before,.noeud[aria-expanded=true]::before{background:var(--encre)}
+.noeud.pale,.equipe.pale,.zone.pale{opacity:.34} .cables .pale{opacity:.2}
+.noeud,.equipe,.zone{transition:opacity .2s}
+.equipe{position:absolute;display:grid;gap:5px;margin:0;padding:0;list-style:none}
+.agent{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 9px;align-items:center;min-height:36px}
+.agent .tete{width:30px;height:30px;grid-row:span 2} .agent b{font:600 14px/1.15 var(--texte);align-self:end} .agent span{font-size:13.5px;line-height:1.15;color:var(--sourd);align-self:start}
+.finis{display:flex;align-items:center;gap:9px;color:var(--sourd);font-size:13.5px;min-height:28px} .finis .tas{display:flex} .finis .tete{width:22px;height:22px} .finis .tete+.tete{margin-left:-5px}
+.a-gauche .agent{grid-template-columns:minmax(0,1fr) 30px;text-align:right} .a-gauche .agent .tete{grid-column:2;grid-row:1 / span 2} .a-gauche .agent b,.a-gauche .agent span{grid-column:1} .a-gauche .finis{flex-direction:row-reverse}
+.toi{position:absolute;--c:var(--neon);--k:16px;padding:16px 16px 18px}
+.toi::after{background:linear-gradient(#1c1138,#0d0a1d)}
+.toi h2{margin:0;font:700 30px/1 var(--titre)} .toi p{margin:5px 0 13px;color:var(--sourd);line-height:1.25}
+.toi>p:last-child{margin-bottom:0}
+.toi ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.ask{width:100%;display:block;padding:9px 12px 10px} .ask b{display:block;font:700 15px/1.15 var(--titre)} .ask span{display:block;margin-top:3px;line-height:1.22;font-size:14.5px}
+.ask i{font-style:normal;display:block;margin-top:3px;color:color-mix(in srgb,var(--c) 80%,#fff);font-weight:600;font-size:13.5px}
+.ask:hover::before{background:var(--encre)}
+.toi.large ul{grid-template-columns:1fr 1fr}
+
+/* ---------- Détail ---------- */
+#detail{position:absolute;z-index:5;right:0;top:0;bottom:0;width:min(408px,100%);overflow:auto;padding:18px 20px 28px;background:#0d0a1c;border-left:1px solid var(--trait);box-shadow:-24px 0 60px -10px #000}
+#detail .haut{display:grid;grid-template-columns:74px minmax(0,1fr) 44px;gap:14px;align-items:center}
+#detail .haut .buste{width:74px;height:74px} #detail .haut .tete{width:54px;height:54px}
+#detail h2{margin:0;font:700 22px/1.12 var(--titre)} #detail .haut p{margin:4px 0 0;color:var(--sourd)}
+#detail .fermer{align-self:start;width:44px;height:44px;display:grid;place-items:center;border-radius:4px} #detail .fermer:hover{background:rgba(164,92,255,.18)}
+#detail h3{margin:22px 0 8px;font:600 15px var(--titre);color:#c3a0ff}
+#detail .etat{margin:14px 0 0;font-weight:600;color:color-mix(in srgb,var(--c) 82%,#fff)} #detail .but{margin:5px 0 0}
+#detail .demande{margin-top:14px;padding:12px 14px 14px} #detail .demande p{margin:0 0 11px;font-size:16px;line-height:1.3}
+.ouvrir{display:inline-flex;align-items:center;text-decoration:none;min-height:44px;padding:0 16px;font:600 15px var(--titre);color:#0b0618;background:var(--c);border-radius:3px}
+.ouvrir.sobre{color:var(--encre);background:#2a1b52} .ouvrir:hover{filter:brightness(1.12)} .note{margin:8px 0 0;color:var(--sourd);font-size:14px} .note a,.note button{color:var(--encre);text-decoration:underline;text-underline-offset:3px} .note input{width:100%;margin-top:6px;padding:7px 9px;font:inherit;color:var(--encre);background:var(--nuit2);border:1px solid var(--trait)} .sortie{margin-top:22px}
+.chiffres{margin:14px 0 0;color:var(--sourd)} .chiffres b{color:var(--encre);font-weight:600}
+#detail .equipe{position:static;gap:8px} #detail .agent span{white-space:normal}
+
+@media (max-width:1600px){#limite span span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} #barre{column-gap:18px}}
+@media (max-width:1400px){#barre{flex-wrap:wrap} #comptes{order:5;flex-basis:100%}}
+@media (max-width:760px){#vue{order:1;margin-left:auto} #comptes{order:2} .domaine{order:3;margin-left:0} #limite{order:4;margin-left:auto}}
+@media (max-width:560px){
+  #barre{padding:9px 10px;gap:7px 12px} #vue{min-height:44px} #comptes{flex-wrap:nowrap;justify-content:space-between} #comptes button{min-height:44px;padding:0 8px 0 2px} #comptes button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .domaine{flex:1} select{min-height:44px;width:100%} #limite i{width:56px}
+  .regard{top:auto!important;bottom:14px} #detail{top:auto;height:88%;width:100%;border-left:0;border-top:1px solid var(--trait);box-shadow:0 -24px 60px #000}
+}
+@media (prefers-reduced-motion:no-preference){
+  .tete.e-travail .yeux{animation:lit 3.4s ease-in-out infinite} .tete.e-attente .main{animation:salue 1.1s ease-in-out infinite alternate}
+  #detail{animation:ouvre .2s ease-out} .metro>svg .flux{opacity:.9;animation:flux 1.7s linear infinite}
+  @keyframes lit{0%,8%{transform:translateX(-2.6px)}38%,46%{transform:translateX(2.6px)}52%,100%{transform:translateX(-2.6px)}}
+  @keyframes salue{from{transform:rotate(-7deg)}to{transform:rotate(13deg)}}
+  @keyframes ouvre{from{transform:translateX(26px);opacity:0}}
+}
+@media (prefers-reduced-motion:reduce){.cables .flux{animation:none}}
+
+/* ---------- La ligne d'une tâche ---------- */
+.metro{position:relative;margin-top:2px}
+.metro>svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.metro>svg path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.metro>svg .fait{stroke:#7d6bb5;stroke-width:4.5} .metro>svg .vif{stroke:var(--c);stroke-width:4.5} .metro>svg .apres{stroke:#3f3967;stroke-width:4} .metro>svg .inconnu{stroke:var(--c);stroke-width:4;stroke-dasharray:1 9} .metro>svg .bout{stroke:#7e79a8;stroke-width:4}
+.metro>svg .flux{stroke:color-mix(in srgb,var(--c) 45%,#fff);stroke-width:2.6;stroke-dasharray:9 21;opacity:0}
+.metro>svg circle.fait{fill:#0d0a1c;stroke:#a897dd;stroke-width:3} .metro>svg circle.apres{fill:#0d0a1c;stroke:#7e79a8;stroke-width:3} .metro>svg circle.ici{fill:#fff;stroke:var(--c);stroke-width:4.5} .metro>svg .aura{fill:var(--c);opacity:.22}
+.metro ol{margin:0;padding:0 0 0 var(--m);list-style:none}
+.metro li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:start;padding:6px 0}
+.metro .pt{position:absolute;left:0;top:7px;width:0;height:20px} .metro .ouvre{padding-top:15px} .metro .ouvre .pt{top:16px} .metro .ferme{padding-bottom:20px}
+.metro .nom{line-height:1.3} .metro time{color:var(--sourd);font-size:14px;line-height:1.4;white-space:nowrap}
+.metro .fait{color:var(--sourd)}
+.metro .ici{padding-top:9px;padding-bottom:9px} .metro .ici .pt{top:10px} .metro .ici.ouvre{padding-top:18px} .metro .ici.ouvre .pt{top:19px} .metro .ici.ferme{padding-bottom:24px}
+.metro .seul{padding-bottom:38px} .metro .ici .nom{grid-column:1 / -1;font-weight:600;font-size:16px;line-height:1.25}
+.metro small{display:block;margin-top:2px;font-weight:400;font-size:14px;line-height:1.3;color:color-mix(in srgb,var(--c) 78%,#fff)}
+.metro .compte{display:flex;align-items:center;gap:8px} .metro .compte i{position:relative;width:88px;height:5px;background:#2a2447} .metro .compte i::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--c)}
+.bord{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:5px;font-weight:400;font-size:14px} .bord>span{display:flex;align-items:center;gap:6px} .bord .tete{width:26px;height:26px}
+.metro .apres .bord{color:var(--sourd);margin-top:3px} .metro .apres .bord .tete{width:21px;height:21px;opacity:.8}
+.mnt{margin-left:calc(var(--m) * -1);padding:9px 0 3px!important} .mnt span{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding-left:var(--m);font:600 14px var(--titre);color:#c3a0ff} .mnt span::after{content:"";flex:1;border-top:1.5px dashed color-mix(in srgb,var(--neon) 55%,transparent)}
+.metro .fin{padding-top:9px;color:var(--sourd)} .metro .fin .pt{top:10px} .metro .fin b{font:600 16px var(--titre);color:var(--encre)}

@@ -117,7 +117,8 @@ export const monde = (on: On, un: Monde = {}) => {
   /** La base : une version par document, celle qu'on croit écraser est exigée. */
   const ecrire = (voie: string, op: string, chemin: string, data: Objet | undefined, ifVersion: number | undefined) => {
     const tenu = base.get(chemin)
-    if (tenu !== undefined && ifVersion !== tenu.version && op === 'set') return { conflit: tenu.version }
+    // L'effacement aussi exige la version d'un document existant.
+    if (tenu !== undefined && ifVersion !== tenu.version) return { conflit: tenu.version }
     ecritures.push({ op, chemin, voie, ...(data !== undefined && { data }), ...(ifVersion !== undefined && { ifVersion }) })
     if (op === 'delete') {
       base.delete(chemin)

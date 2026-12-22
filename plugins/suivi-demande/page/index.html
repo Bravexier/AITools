@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Suivi des tâches</title>
+<meta name="claude:search" content="Suivi des tâches de Claude Code : une carte de toutes les conversations en cours et de leurs équipes d'agents. On y voit qui travaille, ce qui attend une réponse et ce qui est à lire ; un clic ouvre le plan d'une tâche, dessiné comme une ligne de métro. Fond de nuit, petits androïdes et câbles lumineux.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="barre">
+  <div id="titre"><h1>Suivi des tâches</h1><p id="fraicheur">Lecture en cours</p></div>
+  <div id="comptes" role="group" aria-label="Filtrer par état"></div>
+  <label class="domaine" hidden><span class="lu">Groupe</span><select id="domaine"></select></label>
+  <div id="limite"></div>
+  <button id="vue" hidden>Vue 3D</button>
+</header>
+<p id="alerte" role="status" hidden></p>
+<main id="scene">
+  <section id="v-carte" aria-label="Carte" hidden></section>
+  <section id="v-plateau" aria-label="Plateau 3D" hidden></section>
+  <p id="vide" role="status" hidden></p>
+  <aside id="detail" aria-label="Détail de la tâche" hidden></aside>
+</main>
+<script src="adaptateur.js"></script>
+<script src="commun.js"></script>
+<script src="carte.js"></script>
+<script src="ligne.js"></script>
+<script src="lancer.js"></script>
+</body>
+</html>
