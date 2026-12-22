@@ -24,6 +24,7 @@ test('les dix rangs, du plus fort au plus faible', () => {
   assert.equal(etat(ligne('needs_input'), fiche(actif)), 'attente')
   assert.equal(etat(ligne('working'), fiche({ ...actif, attente: signal('?'), blocage: signal('!') })), 'travail', 'une session qui retravaille est bleue')
   assert.equal(etat(ligne('working')), 'travail', 'sans fiche, l’application suffit')
+  assert.deepEqual([une(ligne('working')).aFiche, une(ligne('working'), fiche()).aFiche], [false, true], 'la page ne dira pas « seul » de ce qu’elle ignore')
   assert.equal(etat(ligne('unread'), fiche({ blocage: signal('!'), attente: signal('?') })), 'bloque')
   assert.equal(etat(ligne('working'), fiche({ attente: signal('?'), agents: [agent('running')] })), 'attente', 'question posée pendant que l’équipe travaille')
   assert.equal(etat(ligne('idle'), fiche({ attente: signal('?') })), 'attente')

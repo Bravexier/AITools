@@ -125,7 +125,7 @@
     const debut = { attente: l.etat === 'needs_input' ? null : f?.attente?.depuis, bloque: l.etat === 'failed' ? null : f?.coupure?.depuis ?? f?.blocage?.depuis, travail: enTour ? f.principal.debutTour : null }[etat];
     const j = d?.jauge, titre = texte(l.titre), groupe = texte(l.groupe);
     return {
-      id: l.id, lien: l.id.startsWith('local_') ? l.id : null, etat, fige, titre: titre ?? (groupe ? 'Sans titre' : 'Conversation à ranger'), domaine: groupe ?? SANS_GROUPE, sansGroupe: !groupe,
+      id: l.id, lien: l.id.startsWith('local_') ? l.id : null, etat, fige, aFiche: !!f, titre: titre ?? (groupe ? 'Sans titre' : 'Conversation à ranger'), domaine: groupe ?? SANS_GROUPE, sansGroupe: !groupe,
       chef: texte(f?.chef), creee: nombre(l.creee) ?? nombre(l.depuis) ?? 0, parent: texte(l.parent),
       but: texte(d?.but) ?? texte(f?.liste?.intro), depuis: minutes(maintenant - (nombre(debut) ?? nombre(l.depuis) ?? maintenant)),
       attente: etat === 'attente' ? dire.attente(f) : null, blocage: etat === 'bloque' ? dire.bloque(f, l) : null, reprise: etat === 'programmee' ? d.reprise : null,

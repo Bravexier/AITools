@@ -37,7 +37,7 @@ function ligneAction(t) {
   if (t.etat === 'bloque') return t.blocage;
   if (t.etat === 'fini') return t.but || 'Son résultat est dans la conversation.';
   if (t.sansGroupe) return 'Range-la dans un groupe pour voir son plan';
-  if (!t.sousTaches.length) return 'Sans plan déclaré';
+  if (!t.sousTaches.length) return t.aFiche ? 'Sans plan déclaré' : 'Plan et équipe non reçus';
   const c = t.sousTaches.filter(s => s.etat === 'en_cours'), s = c[0] || t.sousTaches.find(x => x.etat !== 'faite') || t.livraison.find(x => x.etat !== 'faite');
   return !s ? 'Toutes ses étapes sont faites' : s.court + (c.length > 1 ? ', et ' + pluriel(c.length - 1, 'autre', 'autres') : '');
 }
@@ -93,7 +93,21 @@ function filtrer(champ, valeur) {
   if (page.choisie && !visibles().some(t => t.id === page.choisie)) choisir(null);
   dessinerBarre(); vues[page.vue].maj(true);
 }
-function montrer(vue, sansAncre) {
+/* La vue 3D n'arrive qu'au premier clic ; si elle ne peut pas démarrer, la Carte reste. */
+const charger = attributs => new Promise((ok, non) => { const s = Object.assign(document.createElement('script'), attributs); s.onload = ok; s.onerror = () => non(new Error('Introuvable : ' + s.src)); document.head.append(s); });
+const THREE_JS = { src:'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js', integrity:'sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O', crossOrigin:'anonymous' };
+let troisD = null;
+const preparer3d = () => troisD ??= (async () => {
+  const b = $('#vue'); b.disabled = true; b.textContent = 'Chargement…'; $('#panne').hidden = true;
+  try {
+    if (!window.THREE) await charger(THREE_JS);
+    if (!vues.plateau) { await charger({ src:'droide.js' }); await charger({ src:'plateau.js' }); }
+    vues.plateau.preparer(); return true;
+  } catch (e) { console.error(e); troisD = null; $('#panne').hidden = false; return false; }
+  finally { b.disabled = false; b.textContent = 'Vue 3D'; }
+})();
+async function montrer(vue, sansAncre) {
+  if (vue === 'plateau') { if (!page.vue) montrer('carte', true); if (!await preparer3d()) return; }
   if (!vues[vue]) vue = 'carte';
   if (page.vue === vue) return;
   if (page.vue) { vues[page.vue].cacher?.(); $('#v-' + page.vue).hidden = true; }
@@ -124,7 +138,7 @@ function detailHtml(t) {
     ${dit ? `<div class="demande holo"><p>${esc(dit)}</p>${ouvrir(t)}</div>` : ''}
     ${t.sansGroupe ? '<p class="but">Range-la dans un groupe de la barre latérale : son titre, son plan et son équipe s’afficheront ici.</p>' : ''}
     <p class="chiffres">${temps}${t.jauge ? ` Limite de la semaine : <b>${t.jauge[0]}&nbsp;%</b> au départ, <b>${t.jauge[1]}&nbsp;%</b> maintenant.` : ''}</p>
-    ${t.sansGroupe ? '' : `<h3>${n ? `Plan, ${pluriel(faites(t), 'étape faite', 'étapes faites')} sur ${n}` : 'Plan'}</h3>${ligneHtml(t)}
+    ${t.sansGroupe ? '' : !t.aFiche ? '<p class="note">Plan et équipe non reçus : cette conversation tourne encore avec l’ancienne version du suivi.</p>' : `<h3>${n ? `Plan, ${pluriel(faites(t), 'étape faite', 'étapes faites')} sur ${n}` : 'Plan'}</h3>${ligneHtml(t)}
     <h3>Équipe</h3>${t.agents.length ? `<ul class="equipe">${t.agents.map(a => ficheAgent(a, t, true)).join('')}</ul>${t.anciens ? `<p class="note">Et ${pluriel(t.anciens, 'autre, fini', 'autres, finis')} plus tôt.</p>` : ''}` : `<p class="chiffres">${esc(nomChef(t))} ${t.etat === 'fini' ? 'a travaillé' : 'travaille'} seul.</p>`}`}
     ${dit ? '' : `<div class="sortie">${ouvrir(t, true)}</div>`}`;
 }

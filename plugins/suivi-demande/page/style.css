@@ -54,7 +54,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 #limite i{width:92px;height:5px;background:#2a2447;position:relative} #limite i::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--encre)}
 
 .domaine[hidden]+#limite{margin-left:auto}
-#alerte{margin:0;padding:8px 16px;background:#3a2c06;color:#ffe08a;border-bottom:1px solid #7a5d10}
+#alerte,#panne{margin:0;padding:8px 16px;background:#3a2c06;color:#ffe08a;border-bottom:1px solid #7a5d10}
 #scene{position:relative;flex:1;min-height:0;overflow:hidden}
 #scene>section{position:absolute;inset:0}
 #vide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0;padding:24px;text-align:center;color:var(--sourd);background:var(--nuit)}
@@ -146,3 +146,17 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 .metro .apres .bord{color:var(--sourd);margin-top:3px} .metro .apres .bord .tete{width:21px;height:21px;opacity:.8}
 .mnt{margin-left:calc(var(--m) * -1);padding:9px 0 3px!important} .mnt span{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding-left:var(--m);font:600 14px var(--titre);color:#c3a0ff} .mnt span::after{content:"";flex:1;border-top:1.5px dashed color-mix(in srgb,var(--neon) 55%,transparent)}
 .metro .fin{padding-top:9px;color:var(--sourd)} .metro .fin .pt{top:10px} .metro .fin b{font:600 16px var(--titre);color:var(--encre)}
+
+/* ---------- Plateau 3D ---------- */
+#v-plateau{overflow:hidden}
+#v-plateau canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.etiquettes{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.h3d{position:absolute;left:0;top:0;width:212px;transition:opacity .2s} .h3d .holo{display:grid;gap:2px;padding:8px 12px 10px}
+.h3d b{font:700 15px/1.15 var(--titre)} .h3d .q{font-weight:600;font-size:13.5px;line-height:1.2;color:color-mix(in srgb,var(--c) 82%,#fff)} .h3d span{font-size:14.5px;line-height:1.2} .h3d small{font-size:13.5px;color:var(--sourd)}
+.h3d i{display:block;width:1.5px;transform:translateX(105px);background:linear-gradient(var(--c),transparent)}
+.regard{position:absolute;right:14px;top:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px} .regard .tour{display:flex;gap:7px}
+.regard button{--c:var(--trait);--k:9px;min-height:40px;padding:0 15px;font:600 14.5px var(--titre)} .regard button::after{background:#150d2a} .regard button:hover::after{background:#2a1b52}
+.regard [aria-pressed=true]{--c:var(--neon);color:#0b0618} .regard [aria-pressed=true]::after,.regard [aria-pressed=true]:hover::after{background:var(--neon)} .regard .tour button{padding:0;width:44px;text-align:center;font-size:22px;line-height:1}
+.aide{position:absolute;left:16px;bottom:10px;margin:0;color:var(--sourd);font-size:14px;text-shadow:0 0 6px #000;pointer-events:none}
+.clavier:focus-within{width:auto;height:auto;clip-path:none;z-index:3;left:16px;top:14px;padding:10px 14px;margin:0;list-style:none;background:#150d2a}
+@media (max-width:760px),(pointer:coarse){.aide{display:none} .regard button{min-height:44px}} @media (max-width:560px){.h3d{width:176px} .h3d i{transform:translateX(87px)} .regard{left:10px;right:10px;justify-content:center}}
