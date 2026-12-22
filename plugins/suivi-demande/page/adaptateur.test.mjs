@@ -1,0 +1,203 @@
+// node --test plugins/suivi-demande/page/
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { runInThisContext } from 'node:vm'
+
+runInThisContext(readFileSync(new URL('./adaptateur.js', import.meta.url), 'utf8'))
+const { tachesDe, fraicheur, ouvertureDe } = globalThis
+
+const T = 1_900_000_000_000, MIN = 60_000, JOUR = 1440 * MIN
+const ligne = (etat, plus = {}) => ({ id: 'local_a', etat, depuis: T - 5 * MIN, creee: T - 60 * MIN, vivante: true, groupe: 'Atelier', titre: 'Peindre', ...plus })
+const app = (sessions, plus = {}) => ({ forme: 2, vuLe: T - 5000, groupes: ['Atelier', 'Jardin'], auRepos: 3, sessions, ...plus })
+const fiche = (plus = {}) => ({ forme: 2, source: 'app', principal: { estActif: false }, agents: [], anciens: 0, majLe: T, ...plus })
+const actif = { principal: { estActif: true, debutTour: T - 2 * MIN } }
+const agent = (statut, plus = {}) => ({ id: 'x', type: 'peintre', description: 'K1 : le fond', statut, debut: T - 9 * MIN, ...plus })
+const signal = texte => ({ texte, depuis: T - 30 * MIN, origine: 'question' })
+const plan = { liste: { depuis: T - JOUR, etapes: [{ titre: 'Lire', etat: 'faite' }, { titre: 'Écrire', etat: 'en_cours', debut: T - 7 * MIN }] } }
+const une = (l, f, t = T, a = {}) => tachesDe(app([l], a), f ? { [l.id]: f } : {}, t)[0]
+const etat = (l, f, t, a) => une(l, f, t, a)?.etat
+
+test('les dix rangs, du plus fort au plus faible', () => {
+  assert.equal(etat(ligne('failed'), fiche(actif)), 'bloque')
+  assert.equal(etat(ligne('working'), fiche({ ...actif, coupure: { raison: 'error', depuis: T } })), 'bloque')
+  assert.equal(etat(ligne('needs_input'), fiche(actif)), 'attente')
+  assert.equal(etat(ligne('working'), fiche({ ...actif, attente: signal('?'), blocage: signal('!') })), 'travail', 'une session qui retravaille est bleue')
+  assert.equal(etat(ligne('working')), 'travail', 'sans fiche, l’application suffit')
+  assert.deepEqual([une(ligne('working')).aFiche, une(ligne('working'), fiche()).aFiche], [false, true], 'la page ne dira pas « seul » de ce qu’elle ignore')
+  assert.equal(etat(ligne('unread'), fiche({ blocage: signal('!'), attente: signal('?') })), 'bloque')
+  assert.equal(etat(ligne('working'), fiche({ attente: signal('?'), agents: [agent('running')] })), 'attente', 'question posée pendant que l’équipe travaille')
+  assert.equal(etat(ligne('idle'), fiche({ attente: signal('?') })), 'attente')
+  assert.equal(etat(ligne('working'), fiche()), 'travail')
+  assert.equal(etat(ligne('unread'), fiche({ agents: [agent('running')] })), 'travail')
+  assert.equal(etat(ligne('unread'), fiche({ demande: { sousTaches: [], reprise: T + JOUR } })), 'fini')
+  assert.equal(etat(ligne('idle'), fiche({ demande: { sousTaches: [], reprise: T + JOUR } })), 'programmee')
+  assert.equal(etat(ligne('idle'), fiche(plan)), 'pause')
+  assert.equal(etat(ligne('idle', { depuis: T - 8 * JOUR }), fiche(plan)), undefined, 'une pause dure sept jours')
+  assert.equal(etat(ligne('idle'), fiche()), undefined)
+  assert.equal(etat(ligne('idle'), fiche({ demande: { sousTaches: [], reprise: T - 1 } })), undefined, 'heure de reprise passée')
+})
+
+test('pas de fantôme : état trop vieux, session arrêtée', () => {
+  const f = fiche({ ...actif, agents: [agent('running'), agent('completed', { id: 'y', fin: T - 4 * MIN })] })
+  const vieille = une(ligne('working'), f, T, { vuLe: T - 4 * MIN })
+  assert.equal(vieille.etat, 'pause')
+  assert.equal(vieille.fige, 4)
+  assert.deepEqual(vieille.agents.map(a => a.etat), ['repos', 'fini'])
+  // Jaune, rouge et vert restent vrais, PC éteint ou non.
+  assert.equal(etat(ligne('unread'), fiche(), T, { vuLe: T - JOUR }), 'fini')
+  assert.equal(fraicheur(app([], { vuLe: T - 12 * MIN }), T).estPerimee, true)
+  assert.equal(fraicheur(app([], { vuLe: T - 12 * MIN }), T).minutes, 12)
+  assert.equal(fraicheur(app([]), T).estPerimee, false)
+  const morte = une(ligne('unread', { vivante: false }), f)
+  assert.equal(morte.etat, 'fini')
+  assert.equal(morte.agents[0].etat, 'repos')
+})
+
+test('une fiche sans ligne n’est jamais montrée ; le cloud, lui, se présente seul', () => {
+  const cloud = { source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin' }
+  const fiches = {
+    local_secrete: fiche({ ...actif, demande: { but: 'Privé', sousTaches: [] } }),
+    cloud_1: fiche({ ...actif, ...cloud, etat: 'working' }),
+    cloud_2: fiche({ ...actif, ...cloud, etat: 'working', majLe: T - 5 * MIN }),
+    cloud_3: fiche({ ...cloud, etat: 'unread', majLe: T - 6 * JOUR }),
+    cloud_4: fiche({ ...cloud, etat: 'unread', majLe: T - 8 * JOUR }),
+  }
+  const lues = tachesDe(app([]), fiches, T)
+  assert.deepEqual(lues.map(t => [t.id, t.etat]).sort(), [['cloud_1', 'travail'], ['cloud_2', 'pause'], ['cloud_3', 'fini']])
+  assert.equal(lues[0].domaine, 'Jardin')
+  assert.equal(lues[0].lien, null)
+  assert.deepEqual(tachesDe(null, {}, T), [])
+})
+
+test('l’ordre suit la barre latérale puis la création, jamais l’état', () => {
+  const l = (id, groupe, creee, etat) => ligne(etat, { id, groupe, creee })
+  const ordre = etats => tachesDe(app([l('local_1', 'Jardin', 1, etats[0]), l('local_2', undefined, 2, etats[1]), l('local_3', 'Atelier', 4, etats[2]), l('local_4', 'Atelier', 3, etats[3])]), {}, T).map(t => t.id)
+  assert.deepEqual(ordre(['working', 'working', 'working', 'working']), ['local_4', 'local_3', 'local_1', 'local_2'])
+  assert.deepEqual(ordre(['needs_input', 'failed', 'needs_input', 'unread']), ['local_4', 'local_3', 'local_1', 'local_2'])
+})
+
+test('titres : absent, sans groupe, avec du HTML', () => {
+  assert.equal(une(ligne('working', { titre: undefined })).titre, 'Sans titre')
+  const seule = une(ligne('working', { titre: undefined, groupe: undefined }))
+  assert.deepEqual([seule.titre, seule.domaine, seule.sansGroupe], ['Conversation à ranger', 'Sans groupe', true])
+  // Le texte reste brut ici : c'est la page qui l'échappe.
+  assert.equal(une(ligne('working', { titre: '<b>Gras</b>' })).titre, '<b>Gras</b>')
+})
+
+test('l’attente et l’arrêt disent toujours quelque chose', () => {
+  assert.equal(une(ligne('idle'), fiche({ attente: signal('Bleu ou vert ?') })).attente, 'Bleu ou vert ?')
+  assert.equal(une(ligne('idle'), fiche({ attente: signal('Bleu ou vert ?') })).depuis, 30)
+  assert.match(une(ligne('needs_input')).attente, /autorisation ou une question/)
+  assert.match(une(ligne('failed')).blocage, /erreur/)
+  assert.match(une(ligne('idle'), fiche({ coupure: { raison: 'refusal', depuis: T } })).blocage, /refus/)
+  assert.equal(une(ligne('working'), fiche({ ...actif, attente: signal('Vieille') })).attente, null, 'une attente dépassée ne s’affiche pas')
+})
+
+test('le plan : liste de l’application, durées mesurées, dernière main au plan déclaré', () => {
+  const deListe = une(ligne('working'), fiche({ ...actif, liste: { intro: 'Je peins.', depuis: 1, etapes: [
+    { titre: 'Lire', etat: 'faite', debut: T - 20 * MIN, fin: T - 7 * MIN }, { titre: 'Écrire', etat: 'en_cours', debut: T - 7 * MIN }, { titre: 'Finir', etat: 'programmee' }] } }))
+  assert.equal(deListe.but, 'Je peins.')
+  assert.deepEqual(deListe.sousTaches.map(s => [s.etat, s.vague, s.temps, s.passe]), [['faite', 1, 13, null], ['en_cours', 2, null, 7], ['programmee', 3, null, null]])
+  assert.equal(deListe.reste, null)
+
+  const sousTaches = [
+    { id: 'K1', titre: 'Fond', etat: 'faite', passeMs: 3 * MIN },
+    { id: 'K2', titre: 'Cadre', etat: 'en_cours', dependDe: ['K1'], minutes: 30, depuis: T - 10 * MIN },
+    { id: 'K3', titre: 'Vernis', etat: 'programmee', dependDe: ['K1'], minutes: 5 },
+    { titre: 'Pose', etat: 'programmee', dependDe: ['K2', 'Vernis'], minutes: 15 },
+  ]
+  const declare = une(ligne('working'), fiche({ ...actif, ...plan, demande: { but: 'Refaire le hall', travailMs: 40 * MIN, sousTaches } }))
+  assert.equal(declare.but, 'Refaire le hall')
+  assert.deepEqual(declare.sousTaches.map(s => s.vague), [1, 2, 2, 3])
+  assert.equal(declare.reste, 35, 'le plus long de chaque vague, moins ce qui est déjà fait')
+  assert.equal(declare.travail, 42, 'temps mesuré, plus le tour en cours')
+  assert.equal(une(ligne('idle'), fiche({ demande: { but: 'x', sousTaches } })).sousTaches[1].passe, null, 'le temps ne court pas quand personne ne travaille')
+})
+
+test('un plan qui tourne en rond ne bloque pas la page', () => {
+  const sousTaches = [{ id: 'a', titre: 'A', etat: 'en_cours', dependDe: ['b'] }, { id: 'b', titre: 'B', etat: 'programmee', dependDe: ['a'] }]
+  assert.equal(une(ligne('working'), fiche({ ...actif, demande: { but: 'x', sousTaches } })).sousTaches.length, 2)
+})
+
+test('l’équipe : rattachée à son étape par l’identifiant, puis par le nom ; ceux qui travaillent d’abord', () => {
+  const sousTaches = [
+    { id: 'K1', titre: 'Fond', etat: 'en_cours' },
+    { id: 'K12', titre: 'Cadre', etat: 'en_cours', agent: 'menuisier' },
+  ]
+  const agents = [
+    agent('completed', { id: '1', description: 'K1 : apprêt', fin: T - MIN }),
+    agent('running', { id: '2', description: 'K1 : le fond' }),
+    agent('running', { id: '3', type: 'menuisier', description: 'Tailler les montants' }),
+    agent('failed', { id: '4', description: 'K12: percer', fin: T - 2 * MIN }),
+    agent('killed', { id: '5', description: 'Autre chose' }),
+  ]
+  const t = une(ligne('working'), fiche({ ...actif, agents, anciens: 2, demande: { but: 'x', sousTaches } }))
+  assert.deepEqual(t.agents.map(a => [a.mission, a.etat, a.etape]), [
+    ['le fond', 'travail', 'K1'], ['Tailler les montants', 'travail', 'K12'], ['apprêt', 'fini', 'K1'], ['percer', 'bloque', 'K12'], ['Autre chose', 'repos', null]])
+  assert.equal(t.anciens, 2)
+  assert.deepEqual(t.agents.slice(0, 1).map(a => a.depuis), [9])
+})
+
+test('un compteur ou un avancement devient une barre ; la limite de la semaine se montre si elle a bougé', () => {
+  const sousTaches = [
+    { titre: 'Entraîner', etat: 'en_cours', compteur: { fichier: '/x', cle: 'epoque', libelle: 'Époque', valeur: 7, total: 40 } },
+    { titre: 'Copier', etat: 'en_cours', avancement: 60 },
+    { titre: 'Attendre', etat: 'en_cours', compteur: { fichier: '/x', cle: 'lot' } },
+  ]
+  const t = une(ligne('working'), fiche({ ...actif, demande: { but: 'x', sousTaches, jauge: { debut: 40.2, valeur: 46.4, cumul: 0, t: 1 } } }))
+  assert.deepEqual(t.sousTaches.map(s => s.compteur), [{ libelle: 'Époque', valeur: 7, total: 40 }, { libelle: 'Avancement', valeur: 60, total: 100 }, null])
+  assert.deepEqual(t.jauge, [40, 46])
+  assert.equal(JSON.stringify(t).includes('/x'), false, 'aucun chemin du PC dans la page')
+})
+
+test('la livraison d’une session cloud : PR, CI, fusion, installation en dernières stations', () => {
+  const etapes = ['analyse', 'developpement', 'verification', 'publication', 'ci', 'fusion', 'installation'].map(cle => ({ cle, nom: cle }))
+  const f = (demande, plus) => fiche({ ...actif, source: 'cloud', etat: 'working', titre: 'x', domaine: 'y', github: true, etapes, installation: 'Site de dev', demande: { but: 'x', sousTaches: [], ...demande }, ...plus })
+  const livre = demande => tachesDe(null, { cloud_1: f(demande) }, T)[0].livraison.map(s => [s.titre, s.etat])
+  assert.deepEqual(livre({ phase: 'analyse' }).map(s => s[1]), ['programmee', 'programmee', 'programmee', 'programmee'])
+  assert.deepEqual(livre({ phase: 'ci', pr: 7, ci: 'rouge' }), [['PR n° 7', 'faite'], ['CI', 'bloquee'], ['Fusion', 'programmee'], ['Installation sur Site de dev', 'programmee']])
+  assert.deepEqual(livre({ phase: 'installation', pr: 7, versionCible: '1.2.3' })[3], ['Installation de la 1.2.3 sur Site de dev', 'en_cours'])
+  assert.deepEqual(une(ligne('working'), fiche(actif)).livraison, [])
+})
+
+test('une valeur inattendue de la base ne casse rien', () => {
+  const abimee = { forme: 2, source: 'app', agents: null, liste: { etapes: 'oups' }, demande: { sousTaches: null }, attente: { texte: 42 } }
+  const t = une(ligne('working'), abimee)
+  assert.equal(t.etat, 'attente')
+  assert.equal(t.attente, '42')
+  assert.deepEqual([t.agents, t.sousTaches], [[], []])
+  assert.equal(tachesDe({ vuLe: T, sessions: null }, null, T).length, 0)
+  assert.equal(tachesDe(app([null, { id: 'local_z' }, ligne('inconnu')]), {}, T).length, 0)
+})
+
+test('rejoindre une conversation : jamais un lien que l’endroit refuse', () => {
+  const id = 'local_0a1b2c3d-1111-4222-8333-444455556666', t = une(ligne('unread', { id }), fiche()), sansTitre = une(ligne('working', { id, groupe: undefined, titre: undefined }))
+  const navigateur = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+  const android = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.0.0 Mobile Safari/537.36', appliAndroid = android + ' Claude/1.261109.19'
+  const applis = ['Electron/39.2.0', 'ClaudeDesktop/19.1.0', 'Claude/19.1.0'].map(nom => navigateur.replace('Chrome/', nom + ' Chrome/'))
+  // Claude ne laisse une page suivre que des liens https : claude:// est refusé partout, application, navigateur ou téléphone.
+  for (const agent of [...applis, navigateur, android, appliAndroid]) for (const tactile of [true, false]) for (const parLePc of [true, false]) for (const x of [t, sansTitre, { lien: null }, { lien: 'javascript:alert(1)' }]) {
+    const { genre, href } = ouvertureDe(x, { agent, tactile, parLePc })
+    assert.ok(href === undefined || href.startsWith('https://claude.ai/'), `${genre} suit ${href}`)
+  }
+  // Dans l'application de l'ordinateur, le PC sait l'ouvrir lui-même : l'identifiant suffit, avec ou sans titre.
+  for (const agent of applis) {
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.deepEqual(ouvertureDe(sansTitre, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.equal(ouvertureDe({ ...t, lien: 'local_a' }, { agent, tactile: false, parLePc: true }).genre, 'recherche', 'le PC refuserait cet identifiant')
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
+    assert.deepEqual(ouvertureDe(sansTitre, { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
+    assert.deepEqual(ouvertureDe({ lien: null }, { agent, tactile: false, parLePc: true }), { genre: 'cloud' })
+  }
+  // Ailleurs, rien n'est demandé au PC des conversations : ce n'est pas forcément celui qu'on a devant soi.
+  const liste = { genre: 'liste', href: 'https://claude.ai/code' }
+  for (const parLePc of [true, false]) {
+    assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false, parLePc }), { ...liste, adresse: 'claude://claude.ai/epitaxy/' + id }, 'l’adresse se colle, faute de se suivre')
+    for (const x of [t, sansTitre, { lien: null }]) {
+      assert.deepEqual(ouvertureDe(x, { agent: android, tactile: true, parLePc }), liste, 'sur un téléphone, cette adresse ne mène à rien')
+      assert.deepEqual(ouvertureDe(x, { agent: appliAndroid, tactile: true, parLePc }), { genre: 'onglet' }, 'déjà dans l’application : ses conversations sont à côté')
+    }
+  }
+  for (const faux of [null, 'local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), liste)
+})

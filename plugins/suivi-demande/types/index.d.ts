@@ -77,8 +77,8 @@ export type Demande = {
   branche?: string
   pr?: number
   ci?: 'en_cours' | 'verte' | 'rouge'
-  /** Ce qui est attendu du propriétaire. */
-  attente?: string
+  /** Heure prévue d'un travail programmé, en millisecondes. */
+  reprise?: number
   /** Version attendue sur le site d'installation : la demande est installée quand il la sert. */
   versionCible?: string
   versionSite?: string
@@ -100,7 +100,32 @@ export type Jauge = {
   t: number
 }
 
-export type Suivi = { demande: Demande | null }
+/** Une demande telle qu'elle sort du PC : sans le dossier du dépôt ni le fichier des compteurs. */
+export type DemandeMontree = Omit<Demande, 'depot' | 'sousTaches'> & {
+  sousTaches: (Omit<SousTache, 'compteur'> & { compteur?: { libelle: string; valeur?: number; total?: number } })[]
+}
+
+/** Une étape de la liste que l'application demande à chaque session ; début et fin mesurés par le mod. */
+export type Etape = { titre: string; etat: 'faite' | 'en_cours' | 'programmee'; debut?: number; fin?: number }
+
+export type Liste = { intro?: string; depuis: number; etapes: Etape[] }
+
+/** Une attente ou un obstacle, et d'où on le tient. */
+export type Signal = { texte: string; depuis: number; origine: 'declaree' | 'question' | 'statut' }
+
+export type Suivi = {
+  /** La demande déclarée par l'outil `suivre`. */
+  demande: Demande | null
+  /** Dernier appel de `suivre` : une demande oubliée cède la place à une liste plus récente. */
+  declareLe?: number
+  /** Le but de la dernière demande close, pour nommer une session cloud. */
+  dernierBut?: string
+  liste?: Liste
+  attente?: Signal
+  blocage?: Signal
+  /** Le dernier tour s'est arrêté net. */
+  coupure?: { raison: 'error' | 'refusal'; depuis: number }
+}
 
 export type Agent = {
   id: string
@@ -109,15 +134,11 @@ export type Agent = {
   statut: string
   parentId?: string
   debut: number
+  /** Fin constatée par le mod. */
+  fin?: number
 }
 
-export type Principal = { estActif: boolean; attendReponse: boolean; debutTour?: number }
-
-/**
- * La page publiée qui affiche le suivi, et la version de son document.
- * `aSupprimer` : la page d'un suivi clos, que la session doit encore supprimer.
- */
-export type Page = { url?: string; version?: number; aSupprimer?: string }
+export type Principal = { estActif: boolean; debutTour?: number }
 
 /** Le site où une demande fusionnée s'installe, réglé par le dépôt dans `.claude/suivi-demande.json`. */
 export type Installation = {
@@ -134,13 +155,110 @@ export type Installation = {
 /** Où tourne la session, et ce que le dépôt a réglé : décide des étapes et des blocs affichés sur la page. */
 export type Cadre = { estCloud: boolean; installation?: Installation }
 
+/** L'état d'une conversation, dans les mots de l'application. */
+export type EtatApp = 'needs_input' | 'failed' | 'working' | 'unread' | 'idle'
+
+export type Groupe = { id: string; nom: string }
+
+/** Une conversation telle que l'application la décrit. */
+export type Conversation = {
+  id: string
+  titre?: string
+  /** `null` : sans groupe ; absent : l'application ne l'a pas encore dit. */
+  groupe?: Groupe | null
+  etat?: EtatApp
+  /** Dernière activité, en millisecondes ; 0 si elle est inconnue. */
+  activite: number
+  creee?: number
+  /** L'application tient son processus. */
+  vivante: boolean
+  archivee: boolean
+  parent?: string
+}
+
+/** Ce que `/suivi cacher` garde : des identifiants de groupes et de conversations. */
+export type Gardees = { groupes: string[]; conversations: string[] }
+
+/** Ce qui ne sort jamais du PC. `noms` : les groupes que le réglage nomme, pour reconnaître aussi un groupe recréé. */
+export type Cachees = Gardees & { noms: string[] }
+
+/** Le veilleur : la session qui lit l'application au nom de toutes, jusqu'à `jusqua`. */
+export type Bail = { par: string; jusqua: number }
+
+export type JaugeSemaine = { pourcent: number; remiseAZero?: number; luLe: number }
+
+export type Ligne = {
+  id: string
+  etat: EtatApp
+  /** Début de cet état, en millisecondes. */
+  depuis: number
+  vivante: boolean
+  creee?: number
+  /** Absents d'une conversation que le propriétaire n'a pas rangée dans un groupe. */
+  titre?: string
+  groupe?: string
+  /** La conversation qui l'a lancée, seulement si elle est dans la page elle aussi. */
+  parent?: string
+}
+
+/** Le document `app/etat`, écrit par le veilleur. */
+export type EtatApplication = {
+  forme: 2
+  /** Battement : la page se méfie d'un état trop vieux. */
+  vuLe: number
+  /** Vrai quand le réglage `caches` est vide ou nomme un groupe inconnu : dans le doute, rien n'est montré. */
+  enDoute?: true
+  /** Groupes des conversations montrées, dans l'ordre de la barre latérale. */
+  groupes: string[]
+  /** Conversations visibles au repos : comptées, jamais nommées. */
+  auRepos: number
+  sessions: Ligne[]
+  jauge?: JaugeSemaine
+  /** Ce PC sait ouvrir une conversation quand la page le demande (voir `Ouverture`). */
+  ouvre?: true
+  /** Le numéro du dernier clic qu'il a servi. */
+  ouverte?: string
+}
+
+/**
+ * Le document `app/ouvrir`, que seule la page écrit : quand on s'en est servi
+ * pour la dernière fois, et la conversation qu'un clic demande d'ouvrir.
+ */
+export type Ouverture = { vue?: number; clic?: Clic }
+
+/** `numero` ne sert qu'une fois : le même clic, relu, n'ouvre rien. */
+export type Clic = { id: string; le: number; numero: string }
+
+/** Le document `sessions/<id>`, écrit par la session elle-même. */
+export type Fiche = {
+  forme: 2
+  source: 'app' | 'cloud'
+  chef?: string
+  principal: Principal
+  demande?: DemandeMontree
+  liste?: Liste
+  attente?: Signal
+  blocage?: Signal
+  coupure?: { raison: 'error' | 'refusal'; depuis: number }
+  agents: Agent[]
+  /** Agents de la demande qui ne tiennent pas dans la fiche. */
+  anciens: number
+  github?: boolean
+  etapes?: { cle: string; nom: string }[]
+  installation?: string
+  /** Cloud seulement : le veilleur ne voit pas ces sessions. */
+  titre?: string
+  domaine?: string
+  etat?: 'working' | 'unread'
+  majLe: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'suivi-demande': {
       suivi: Shaped<Suivi>
       agents: Shaped<Agent[]>
       principal: Shaped<Principal>
-      page: Shaped<Page>
       cadre: Shaped<Cadre>
     }
   }
