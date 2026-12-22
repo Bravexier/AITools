@@ -1,4 +1,4 @@
-/* ---------- Vue « Plateau 3D » : une estrade par tâche, sur un toit sous la pluie ----------
+/* ---------- Vue « Plateau 3D » : une estrade par tâche, sur un toit la nuit ----------
    Chargée au premier clic. Le décor est dressé une fois ; seule l'estrade dont l'état ou l'équipe a changé est refaite.
    L'ordre est calculé à l'ouverture, ce qui a besoin de toi devant, puis ne bouge plus. */
 vues.plateau = (() => {
@@ -52,10 +52,6 @@ vues.plateau = (() => {
       scene.add(a3(new T.Mesh(g, new T.MeshBasicMaterial({ map:fenetres[i % 3] })), (hasard() - .5) * 190, h / 2 - 6, -26 - hasard() * 70));
       if (i % 7 === 0) scene.add(a3(new T.Mesh(new T.PlaneGeometry(1.2, 5 + hasard() * 8), new T.MeshBasicMaterial({ color:i % 14 ? 0xff4fd8 : NEON, toneMapped:false })), (hasard() - .5) * 150, 8 + hasard() * 14, -24 - hasard() * 20)); }
     const brume = lueur(0x6a1fd0, 1, .55, 0); brume.scale.set(320, 70, 1); brume.position.set(0, 6, -110); scene.add(brume);
-    const NP = 1500, pluiePos = new Float32Array(NP * 6), pluieGeo = new T.BufferGeometry();
-    for (let i = 0; i < NP; i++) { const x = (hasard() - .5) * 74, y = hasard() * 20, z = -16 + hasard() * 52; pluiePos.set([x, y, z, x - .04, y - .55, z], i * 6); }
-    pluieGeo.setAttribute('position', new T.BufferAttribute(pluiePos, 3));
-    const pluie = new T.LineSegments(pluieGeo, new T.LineBasicMaterial({ color:0xa9b4ff, transparent:true, opacity:.18, depthWrite:false })); pluie.renderOrder = 3; pluie.frustumCulled = false; scene.add(pluie);
 
     // État de la vue. Sur téléphone, on arrive à hauteur d'androïde : l'ensemble y serait illisible.
     let L = 1, H = 1, mode = innerWidth < 620 ? 'sol' : 'haut', visee = null, survol = null, anim = null, actif = false, aLaMain = false;
@@ -240,7 +236,6 @@ vues.plateau = (() => {
     function image(now) { if (!actif) return; const dt = Math.min(.05, (now - avant) / 1000); avant = now;
       if (anim) { anim.t = Math.min(1, anim.t + dt / 1.1); const u = doux(anim.t); for (const k in anim.a) vue[k] = anim.de[k] + (anim.a[k] - anim.de[k]) * u; estrades.forEach((e, i) => { const s = anim.es[i]; e.x = s.x + (e.vx - s.x) * u; e.z = s.z + (e.vz - s.z) * u; e.h = s.h + (e.vh - s.h) * u; e.debout = s.d + ((e.vd || 0) - s.d) * u; }); if (anim.t >= 1) anim = null; }
       camera0(camera, vue);
-      if (!calme) { for (let i = 0; i < NP; i++) { let y = pluiePos[i * 6 + 1] - 26 * dt; if (y < 0) y += 20; pluiePos[i * 6 + 1] = y; pluiePos[i * 6 + 4] = y - .55; } pluieGeo.attributes.position.needsUpdate = true; }
       poser(now / 1000); renderer.render(scene, camera); placer(); requestAnimationFrame(image); }
     function mesurer() { const w = hote.clientWidth, h = hote.clientHeight; if (!w || !h) return false; if (w === L && h === H) return false; L = w; H = h; renderer.setSize(L, H, false); camera.aspect = L / H; camera.updateProjectionMatrix(); return true; }
     new ResizeObserver(() => { if (actif && mesurer()) aller(!page.choisie && mode === 'haut', aLaMain); }).observe(hote);
