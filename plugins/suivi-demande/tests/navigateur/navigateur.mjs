@@ -39,8 +39,10 @@ export async function lancer({ aPart = false } = {}) {
     await dire('Emulation.setDeviceMetricsOverride', { width: largeur, height: hauteur, deviceScaleFactor: tel ? 2 : 1, mobile: tel })
     if (tel) { await dire('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await dire('Emulation.setUserAgentOverride', { userAgent: TELEPHONE }) }
     await dire('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calme ? 'reduce' : 'no-preference' }] })
-    // Les souvenirs ne se posent qu'une fois : une page rechargée garde ce qu'elle a elle-même retenu.
-    await dire('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.deja) { sessionStorage.deja = 1; localStorage.clear(); Object.assign(localStorage, ${JSON.stringify(souvenirs)}) }\n${aides}` })
+    // Les souvenirs ne se posent qu'à l'ouverture : une page rechargée garde ce qu'elle a elle-même retenu.
+    let { identifier } = await dire('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.clear(); Object.assign(localStorage, ${JSON.stringify(souvenirs)})` })
+    const recharger = async () => { if (identifier) await dire('Page.removeScriptToEvaluateOnNewDocument', { identifier }); identifier = null; await dire('Page.reload') }
+    await dire('Page.addScriptToEvaluateOnNewDocument', { source: aides })
     /** Exécute une fonction dans la page et rend son résultat. */
     const faire = async (f, ...a) => {
       const r = await dire('Runtime.evaluate', { expression: `(${f})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true })
@@ -48,7 +50,7 @@ export async function lancer({ aPart = false } = {}) {
       return r.result.value
     }
     await dire('Page.navigate', { url: PAGE + demande + vue })
-    return { faire, dire, erreurs, recharger: () => dire('Page.reload'), fermer: () => http('close/' + cible.id),
+    return { faire, dire, erreurs, recharger, fermer: () => http('close/' + cible.id),
       /** L'image affichée, réduite à 64 × 36 points : assez pour dire si deux vues se ressemblent. */
       async photo() {
         const { data } = await dire('Page.captureScreenshot', { format: 'png' })

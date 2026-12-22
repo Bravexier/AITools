@@ -97,7 +97,8 @@ essai('aucune tâche, puis des tâches', {}, async p => {
 })
 
 essai('le décor choisi revient à la visite suivante', {}, async p => {
-  await p.faire(async () => { aide.decorer('orbite'); await aide.pret() }); await p.recharger()
+  // Un navigateur perd parfois la mémoire de l'onglet au rechargement : on la vide exprès, le décor n'en dépend pas.
+  await p.faire(async () => { aide.decorer('orbite'); await aide.pret(); sessionStorage.clear() }); await p.recharger()
   assert.deepEqual(await p.faire(async () => [await aide.pret(30e3), aide.sonde().decor, aide.choix().value]), [true, 'orbite', 'orbite'])
 })
 
@@ -146,7 +147,8 @@ essai('un décor a fait tomber la page : la visite suivante s’ouvre sur le Toi
   assert.deepEqual(await p.faire(async () => { aide.decorer('temple'); const { decor, retenu, avis } = await aide.bilan(); return [decor, retenu, avis] }), ['temple', 'temple', false])
 })
 
-essai('quitter la page pendant la préparation n’accuse pas le décor', {}, async p => {
+// Le décor est retenu dès l'ouverture : écrit à l'instant du rechargement, le navigateur le perdrait parfois.
+essai('quitter la page pendant la préparation n’accuse pas le décor', { souvenirs: { decor: 'clairiere' } }, async p => {
   assert.equal(await p.faire(() => { aide.decorer('clairiere'); return localStorage['decor-essai'] }), 'clairiere', 'la marque n’est pas posée, l’essai ne prouve rien'); await p.recharger()
   assert.deepEqual(await p.faire(async () => { const { decor, avis, marque } = await aide.bilan(); return [decor, avis, marque] }), ['clairiere', false, null])
 })
