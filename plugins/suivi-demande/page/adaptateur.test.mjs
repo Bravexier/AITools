@@ -172,24 +172,32 @@ test('une valeur inattendue de la base ne casse rien', () => {
 })
 
 test('rejoindre une conversation : jamais un lien que l’endroit refuse', () => {
-  const id = 'local_0a1b2c3d-1111-4222-8333-444455556666', t = une(ligne('unread', { id }), fiche())
+  const id = 'local_0a1b2c3d-1111-4222-8333-444455556666', t = une(ligne('unread', { id }), fiche()), sansTitre = une(ligne('working', { id, groupe: undefined, titre: undefined }))
   const navigateur = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
-  // Une page affichée dans l’application ne peut pas y ouvrir une conversation : elle refuse le lien claude://, sans rien dire.
-  for (const nom of ['Electron/39.2.0', 'ClaudeDesktop/19.1.0', 'Claude/19.1.0']) {
-    const agent = navigateur.replace('Chrome/', nom + ' Chrome/')
-    assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
-    assert.deepEqual(ouvertureDe(une(ligne('working', { id, groupe: undefined, titre: undefined })), { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
-    // Le PC sait l'ouvrir lui-même : l'identifiant suffit, avec ou sans titre.
-    assert.deepEqual(ouvertureDe(t, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
-    assert.deepEqual(ouvertureDe(une(ligne('working', { id, groupe: undefined, titre: undefined })), { agent, tactile: false, parLePc: true }), { genre: 'relais' })
-    assert.equal(ouvertureDe({ ...t, lien: 'local_a' }, { agent, tactile: false, parLePc: true }).genre, 'recherche', 'le PC refuserait cet identifiant')
+  const android = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.0.0 Mobile Safari/537.36', appliAndroid = android + ' Claude/1.261109.19'
+  const applis = ['Electron/39.2.0', 'ClaudeDesktop/19.1.0', 'Claude/19.1.0'].map(nom => navigateur.replace('Chrome/', nom + ' Chrome/'))
+  // Claude ne laisse une page suivre que des liens https : claude:// est refusé partout, application, navigateur ou téléphone.
+  for (const agent of [...applis, navigateur, android, appliAndroid]) for (const tactile of [true, false]) for (const parLePc of [true, false]) for (const x of [t, sansTitre, { lien: null }, { lien: 'javascript:alert(1)' }]) {
+    const { genre, href } = ouvertureDe(x, { agent, tactile, parLePc })
+    assert.ok(href === undefined || href.startsWith('https://claude.ai/'), `${genre} suit ${href}`)
   }
-  // Ailleurs, le PC des conversations n'est pas forcément celui qu'on a devant soi.
-  assert.equal(ouvertureDe(t, { agent: navigateur, tactile: false, parLePc: true }).genre, 'directe')
-  assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false }), { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + id })
-  assert.deepEqual(ouvertureDe({ lien: null }, { agent: navigateur, tactile: false }), { genre: 'cloud' })
-  // Sur un téléphone, dans l'application comme dans Chrome : la liste des conversations, et jamais une demande au PC, dont l'écran changerait tout seul.
-  const android = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.0.0 Mobile Safari/537.36'
-  for (const agent of [android, android + ' Claude/1.261109.19']) for (const parLePc of [true, false]) for (const x of [t, { lien: null }]) assert.deepEqual(ouvertureDe(x, { agent, tactile: true, parLePc }), { genre: 'telephone', href: 'claude://code' }, 'les sessions cloud sont dans la même liste')
-  for (const faux of ['local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), { genre: 'aucune' })
+  // Dans l'application de l'ordinateur, le PC sait l'ouvrir lui-même : l'identifiant suffit, avec ou sans titre.
+  for (const agent of applis) {
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.deepEqual(ouvertureDe(sansTitre, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.equal(ouvertureDe({ ...t, lien: 'local_a' }, { agent, tactile: false, parLePc: true }).genre, 'recherche', 'le PC refuserait cet identifiant')
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
+    assert.deepEqual(ouvertureDe(sansTitre, { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
+    assert.deepEqual(ouvertureDe({ lien: null }, { agent, tactile: false, parLePc: true }), { genre: 'cloud' })
+  }
+  // Ailleurs, rien n'est demandé au PC des conversations : ce n'est pas forcément celui qu'on a devant soi.
+  const liste = { genre: 'liste', href: 'https://claude.ai/code' }
+  for (const parLePc of [true, false]) {
+    assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false, parLePc }), { ...liste, adresse: 'claude://claude.ai/epitaxy/' + id }, 'l’adresse se colle, faute de se suivre')
+    for (const x of [t, sansTitre, { lien: null }]) {
+      assert.deepEqual(ouvertureDe(x, { agent: android, tactile: true, parLePc }), liste, 'sur un téléphone, cette adresse ne mène à rien')
+      assert.deepEqual(ouvertureDe(x, { agent: appliAndroid, tactile: true, parLePc }), { genre: 'onglet' }, 'déjà dans l’application : ses conversations sont à côté')
+    }
+  }
+  for (const faux of [null, 'local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), liste)
 })

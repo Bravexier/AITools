@@ -139,17 +139,17 @@ function demander(t) {
   setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 15e3);
 }
 function ouvrir(t, sobre) {
-  const { genre, href } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
+  const { genre, href, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
   return {
     relais: ici && !ici.estManquee ? `<button class="${classe}" aria-busy="true">Ouverture…</button>`
       : `<button class="${classe}">Ouvrir la conversation</button>` + (!ici ? '' : `<p class="note">Rien ne s’est ouvert ? ${t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
         : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`),
-    directe: `<a class="${classe}" href="${href}">Ouvrir la conversation</a><p class="note aide-lien" hidden>Rien ne s’est ouvert ? <a href="${href}" target="_blank" rel="noopener">Essaie ce lien</a>, ou <button>copie l’adresse</button>.</p>`,
     recherche: `<a class="${classe} chercher" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller.</p>`,
     rangee: '<p class="note">Cherche-la dans la barre latérale, parmi les conversations sans groupe.</p>',
-    telephone: `<a class="${classe}" href="${href}">Ouvrir mes conversations</a><p class="note">${t.sansGroupe ? 'Celle-ci est dans la liste.' : `Dans la liste, choisis « ${esc(t.titre)} ».`}</p><p class="note aide-lien" hidden>Rien ne s’est ouvert ? <a href="https://claude.ai/code" target="_blank" rel="noopener">Essaie ce lien</a>, ou ouvre l’application Claude à l’onglet Code.</p>`,
+    liste: `<a class="${classe}" href="${href}" target="_blank" rel="noopener">Ouvrir Claude Code</a><p class="note">${t.sansGroupe ? 'Cette conversation est dans la liste' : `Choisis ensuite <b>«&nbsp;${esc(t.titre)}&nbsp;»</b> dans la liste`}${tactile ? ', à l’onglet Code si l’application s’ouvre' : ''}.</p>`
+      + (adresse ? '<p class="note">Pour l’ouvrir dans l’application de ce PC, <button class="adresse">copie son adresse</button>.</p>' : ''),
+    onglet: `<p class="note">${sobre ? 'Pour la rejoindre' : 'Pour lui répondre'} : onglet <b>Code &lt;&nbsp;&gt;</b> de l’application, ${t.sansGroupe ? 'elle est dans la liste' : `puis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.</p>`,
     cloud: '<p class="note">Session cloud : elle s’ouvre dans l’application Claude ou sur claude.ai/code.</p>',
-    aucune: '',
   }[genre];
 }
 /** Copie sur-le-champ, avant qu'un lien ne change l'écran ; `false` si le navigateur refuse. */
@@ -183,16 +183,13 @@ function detailHtml(t) {
 function dessinerDetail() {
   const d = $('#detail'), t = TACHES.find(x => x.id === page.choisie);
   if (!t) return choisir(null);
-  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', '.ouvrir', '.chercher', '.aide-lien a', '.aide-lien button'].find(s => document.activeElement.matches(s)), aideVue = $('.aide-lien', d)?.hidden === false;
+  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', '.ouvrir', '.chercher', '.adresse'].find(s => document.activeElement.matches(s));
   d.className = 'e-' + t.etat;
   if (!ecrire(d, detailHtml(t))) return;
-  const lien = $('.ouvrir', d), aide = $('.aide-lien', d), cherche = $('.chercher', d);
+  const lien = $('.ouvrir', d), cherche = $('.chercher', d), adresse = $('.adresse', d);
   $('.fermer', d).onclick = () => choisir(null);
-  if (aide) {
-    lien.onclick = () => setTimeout(() => { const a = $('#detail .aide-lien'); if (a && !document.hidden) a.hidden = false; }, 1200);   // cachée : l'application est passée devant
-    const copie = $('button', aide); if (copie) copie.onclick = () => copierAdresse(ouvertureIci(t).href, copie);
-    aide.hidden = !aideVue;
-  } else if (lien?.matches('button')) lien.onclick = () => { if (!lien.matches('[aria-busy]')) demander(t); };
+  if (adresse) adresse.onclick = () => copierAdresse(ouvertureIci(t).adresse, adresse);
+  if (lien?.matches('button')) lien.onclick = () => { if (!lien.matches('[aria-busy]')) demander(t); };
   if (cherche) cherche.onclick = () => { $('.copie', d).textContent = (cherche === lien ? '' : '. ') + (copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'); };
   if ($('.metro', d)) tracerLigne($('.metro', d));
   d.scrollTop = haut; if (focus) $(focus, d)?.focus({ preventScroll:true });

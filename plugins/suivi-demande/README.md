@@ -79,7 +79,7 @@ Une seule chose fait le chemin inverse : un clic sur « Ouvrir la conversation �
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
-- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. L'application refuse ce lien à une page, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
+- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. Claude refuse ce lien à une page, où qu'elle soit ouverte, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
 - **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
@@ -141,12 +141,13 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 
 ## Limites
 
-- Rejoindre une conversation dépend de l'endroit où la page est ouverte :
-  - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
+- Rejoindre une conversation dépend de l'endroit où la page est ouverte, car Claude n'y laisse suivre que des liens `https`, jamais `claude://` :
   - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur : une à deux secondes d'attente, quelques-unes de plus quand la page vient de s'ouvrir ou n'a pas servi depuis trois minutes ;
   - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
-  - sur un téléphone, « Ouvrir mes conversations » mène à leur liste dans l'application Claude, et la page dit laquelle choisir. Pour y répondre, il faut que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
-- L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Si la page reste vide dans l'application du téléphone, l'ouvrir dans son navigateur.
+  - dans l'application du téléphone, la page écrit le chemin : l'onglet Code, puis le titre à choisir ;
+  - dans un navigateur, « Ouvrir Claude Code » mène à la liste des conversations, et la page dit laquelle choisir. Sur un ordinateur, elle donne aussi l'adresse à coller dans la barre du navigateur, qui ouvre la conversation dans l'application.
+- Répondre depuis un autre appareil demande que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
+- L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Elles s'affichent aussi sur un téléphone Android ; si la page y reste vide dans l'application, l'ouvrir dans le navigateur.
 - La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.

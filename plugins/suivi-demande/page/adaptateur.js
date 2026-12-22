@@ -148,19 +148,21 @@
   }
 
   const CONVERSATION = /^local_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-  /** Comment rejoindre une conversation, là où la page est ouverte. L'application Claude refuse, sans le dire, qu'une page
-      ouvre une conversation : la page le demande donc au PC (`parLePc`), à défaut elle ouvre la recherche, seul lien permis.
-      Le lien direct ne vaut que dans un navigateur. L'adresse n'est jamais lue dans les données : elle se fabrique à partir
-      d'un identifiant dont la forme est vérifiée. Sur un téléphone, le seul lien prévu mène à la liste des conversations ;
-      rien n'est demandé au PC, dont l'écran changerait à distance. */
+  /** Comment rejoindre une conversation, là où la page est ouverte. Claude ne laisse une page suivre que des liens `https` :
+      le lien `claude://` d'une conversation est refusé dans l'application, dans un navigateur et sur un téléphone.
+      - Application de l'ordinateur : la page demande au PC de l'ouvrir (`parLePc`), à défaut elle ouvre la recherche.
+      - Application du téléphone : les conversations sont dans l'onglet d'à côté, il suffit de dire laquelle.
+      - Navigateur : un lien mène à leur liste. Rien n'est demandé au PC, dont l'écran changerait à distance ; sur un
+        ordinateur, l'adresse de la conversation peut se coller dans la barre du navigateur. Elle n'est jamais lue dans les
+        données : elle se fabrique à partir d'un identifiant dont la forme est vérifiée. */
   function ouvertureDe(t, { agent, tactile, parLePc }) {
-    if (tactile) return { genre: 'telephone', href: 'claude://code' };   // sessions cloud comprises
+    const estConnue = CONVERSATION.test(t.lien);
+    if (!/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent))
+      return { genre: 'liste', href: 'https://claude.ai/code', ...(estConnue && !tactile && { adresse: 'claude://claude.ai/epitaxy/' + t.lien }) };
+    if (tactile) return { genre: 'onglet' };
     if (!t.lien) return { genre: 'cloud' };
-    if (/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent)) {
-      if (parLePc && CONVERSATION.test(t.lien)) return { genre: 'relais' };
-      return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
-    }
-    return CONVERSATION.test(t.lien) ? { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + t.lien } : { genre: 'aucune' };
+    if (parLePc && estConnue) return { genre: 'relais' };
+    return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
   }
 
   Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe });
