@@ -147,5 +147,16 @@
     return taches.sort((a, b) => rang(a) - rang(b) || a.domaine.localeCompare(b.domaine, 'fr') || a.creee - b.creee || (a.id < b.id ? -1 : 1));
   }
 
-  Object.assign(globalThis, { tachesDe, fraicheur });
+  const CONVERSATION = /^local_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  /** Comment rejoindre une conversation, là où la page est ouverte. L'application Claude refuse, sans le dire, qu'une page
+      ouvre une conversation : seule sa recherche s'atteint, par un lien https. Le lien direct ne vaut que dans un navigateur.
+      L'adresse n'est jamais lue dans les données : elle se fabrique à partir d'un identifiant dont la forme est vérifiée. */
+  function ouvertureDe(t, { agent, tactile }) {
+    if (!t.lien) return { genre: 'cloud' };
+    if (tactile) return { genre: 'telephone' };
+    if (/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent)) return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
+    return CONVERSATION.test(t.lien) ? { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + t.lien } : { genre: 'aucune' };
+  }
+
+  Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe });
 })();

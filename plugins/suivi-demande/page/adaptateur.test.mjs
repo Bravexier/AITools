@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { runInThisContext } from 'node:vm'
 
 runInThisContext(readFileSync(new URL('./adaptateur.js', import.meta.url), 'utf8'))
-const { tachesDe, fraicheur } = globalThis
+const { tachesDe, fraicheur, ouvertureDe } = globalThis
 
 const T = 1_900_000_000_000, MIN = 60_000, JOUR = 1440 * MIN
 const ligne = (etat, plus = {}) => ({ id: 'local_a', etat, depuis: T - 5 * MIN, creee: T - 60 * MIN, vivante: true, groupe: 'Atelier', titre: 'Peindre', ...plus })
@@ -169,4 +169,19 @@ test('une valeur inattendue de la base ne casse rien', () => {
   assert.deepEqual([t.agents, t.sousTaches], [[], []])
   assert.equal(tachesDe({ vuLe: T, sessions: null }, null, T).length, 0)
   assert.equal(tachesDe(app([null, { id: 'local_z' }, ligne('inconnu')]), {}, T).length, 0)
+})
+
+test('rejoindre une conversation : jamais un lien que l’endroit refuse', () => {
+  const id = 'local_0a1b2c3d-1111-4222-8333-444455556666', t = une(ligne('unread', { id }), fiche())
+  const navigateur = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+  // Une page affichée dans l’application ne peut pas y ouvrir une conversation : elle refuse le lien claude://, sans rien dire.
+  for (const nom of ['Electron/39.2.0', 'ClaudeDesktop/19.1.0', 'Claude/19.1.0']) {
+    const agent = navigateur.replace('Chrome/', nom + ' Chrome/')
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
+    assert.deepEqual(ouvertureDe(une(ligne('working', { id, groupe: undefined, titre: undefined })), { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
+  }
+  assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false }), { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + id })
+  assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: true }), { genre: 'telephone' })
+  assert.deepEqual(ouvertureDe({ lien: null }, { agent: navigateur, tactile: false }), { genre: 'cloud' })
+  for (const faux of ['local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), { genre: 'aucune' })
 })

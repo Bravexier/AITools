@@ -72,8 +72,6 @@ let TACHES = [];
 const page = { vue:null, choisie:null, etat:'', domaine:'' };
 const vues = {};
 const visibles = () => TACHES.filter(t => (!page.etat || t.etat === page.etat) && (!page.domaine || t.domaine === page.domaine));
-// L'adresse n'est jamais lue dans les données : la page la fabrique à partir d'un identifiant dont elle vérifie la forme.
-const adresse = t => /^local_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(t.lien || '') ? 'claude://claude.ai/epitaxy/' + t.lien : '';
 
 function dessinerBarre() {
   const dans = TACHES.filter(t => !page.domaine || t.domaine === page.domaine), hote = $('#comptes'), actif = hote.contains(document.activeElement) && document.activeElement.dataset.etat;
@@ -117,15 +115,29 @@ async function montrer(vue, sansAncre) {
 }
 
 /* ---------- Détail d'une tâche ---------- */
-const aideLien = t => `<p class="note aide-lien" hidden>Rien ne s’est ouvert ? <a href="${adresse(t)}" target="_blank" rel="noopener">Essaie ce lien</a>, ou <button>copie l’adresse</button>.</p>`;
-const ouvrir = (t, sobre) => !t.lien ? '<p class="note">Session cloud : elle s’ouvre dans l’application Claude ou sur claude.ai/code.</p>'
-  : tactile ? `<p class="note">${t.sansGroupe ? 'Sur le téléphone, ouvre-la dans l’application Claude.' : `Sur le téléphone, cherche « ${esc(t.titre)} » dans l’application Claude.`}</p>`
-  : adresse(t) ? `<a class="ouvrir${sobre ? ' sobre' : ''}" href="${adresse(t)}">Ouvrir la conversation</a>${aideLien(t)}` : '';
-async function copier(texte, bouton) {
-  let ok = false;
-  try { await navigator.clipboard.writeText(texte); ok = true; }
-  catch { const c = el('<input readonly aria-label="Adresse de la conversation">'); c.value = texte; bouton.parentNode.append(c); c.select(); try { ok = document.execCommand('copy'); } catch {} if (ok) c.remove(); }
-  bouton.textContent = ok ? 'adresse copiée' : 'copie l’adresse ci-dessous';
+const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile });
+function ouvrir(t, sobre) {
+  const { genre, href } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : '');
+  return {
+    directe: `<a class="${classe}" href="${href}">Ouvrir la conversation</a><p class="note aide-lien" hidden>Rien ne s’est ouvert ? <a href="${href}" target="_blank" rel="noopener">Essaie ce lien</a>, ou <button>copie l’adresse</button>.</p>`,
+    recherche: `<a class="${classe}" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller. L’application ne laisse pas une page ouvrir elle-même une conversation.</p>`,
+    rangee: '<p class="note">Cherche-la dans la barre latérale, parmi les conversations sans groupe.</p>',
+    telephone: `<p class="note">${t.sansGroupe ? 'Sur le téléphone, ouvre-la dans l’application Claude.' : `Sur le téléphone, cherche « ${esc(t.titre)} » dans l’application Claude.`}</p>`,
+    cloud: '<p class="note">Session cloud : elle s’ouvre dans l’application Claude ou sur claude.ai/code.</p>',
+    aucune: '',
+  }[genre];
+}
+/** Copie sur-le-champ, avant qu'un lien ne change l'écran ; `false` si le navigateur refuse. */
+function copier(texte) {
+  const avant = document.activeElement, c = el('<textarea readonly aria-hidden="true" tabindex="-1" style="position:fixed;top:0;opacity:0"></textarea>');
+  c.value = texte; document.body.append(c); c.select();
+  let estCopie = false; try { estCopie = document.execCommand('copy'); } catch {}
+  c.remove(); avant?.focus({ preventScroll:true }); return estCopie;
+}
+function copierAdresse(adresse, bouton) {
+  if (copier(adresse)) return void (bouton.closest('p').textContent = 'Adresse copiée : colle-la dans la barre d’adresse du navigateur.');
+  const c = el('<input readonly aria-label="Adresse de la conversation">'); c.value = adresse; bouton.parentNode.append(c); c.select();
+  bouton.textContent = 'copie l’adresse ci-dessous';
 }
 const retracer = () => { const m = $('#detail .metro'); if (m && m.clientWidth) tracerLigne(m); };
 new ResizeObserver(retracer).observe($('#detail')); document.fonts?.ready.then(retracer);
@@ -151,8 +163,10 @@ function dessinerDetail() {
   if (!ecrire(d, detailHtml(t))) return;
   const lien = $('a.ouvrir', d), aide = $('.aide-lien', d);
   $('.fermer', d).onclick = () => choisir(null);
-  if (lien) lien.onclick = () => setTimeout(() => { const a = $('#detail .aide-lien'); if (a) a.hidden = false; }, 1200);
-  if (aide) { aide.hidden = !aideVue; $('button', aide).onclick = e => copier(adresse(t), e.target); }
+  if (aide) {
+    lien.onclick = () => setTimeout(() => { const a = $('#detail .aide-lien'); if (a) a.hidden = false; }, 1200);
+    aide.hidden = !aideVue; $('button', aide).onclick = e => copierAdresse(ouvertureIci(t).href, e.target);
+  } else if (lien) lien.onclick = () => { $('.copie', d).textContent = copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'; };
   if ($('.metro', d)) tracerLigne($('.metro', d));
   d.scrollTop = haut; if (focus) $(focus, d)?.focus({ preventScroll:true });
 }

@@ -20,6 +20,7 @@
     ecrire($('#limite'), Number.isFinite(p) ? `<span>Limite<span> de la semaine</span></span> <i style="--p:${p}%"></i><b>${p}&nbsp;%</b>` : '');
     $('#limite').title = j?.remiseAZero > Date.now() ? 'Remise à zéro ' + quand(j.remiseAZero) : '';
     if (!app && !TACHES.length) annoncer('Rien reçu pour l’instant', 'Aucune conversation n’a encore écrit ici. Tape /suivi dans l’une d’elles : elle dira pourquoi.');
+    else if (app?.enDoute && !TACHES.length) annoncer('Rien n’est montré pour l’instant', 'Le réglage « caches » du suivi est vide, ou nomme un groupe introuvable. Tape /suivi dans une conversation : elle dira quoi corriger.', 'bloque');
     else annoncer(TACHES.length ? '' : 'Rien en cours', repos ? repos[0].toUpperCase() + repos.slice(1) + '.' : 'Aucune conversation ouverte.');
     $('#scene').classList.toggle('sans-tache', !TACHES.length);
     dessinerBarre(); if (page.vue) vues[page.vue].maj(); if (page.choisie) dessinerDetail();
