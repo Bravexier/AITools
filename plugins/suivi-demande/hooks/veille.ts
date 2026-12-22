@@ -192,9 +192,12 @@ export const composerEtat = (
   }
 }
 
-/** Deux états qui montrent la même chose : le battement seul ne compte pas. */
-export const memeEtat = (a: EtatApplication | undefined, b: EtatApplication) =>
-  a !== undefined && JSON.stringify({ ...a, vuLe: 0, jauge: { ...a.jauge, luLe: 0 } }) === JSON.stringify({ ...b, vuLe: 0, jauge: { ...b.jauge, luLe: 0 } })
+/** L'application rend les conversations par activité : leur ordre bouge sans cesse, et la page a le sien. */
+const ceQuiSeVoit = (un: EtatApplication) =>
+  JSON.stringify({ ...un, vuLe: 0, jauge: { ...un.jauge, luLe: 0 }, sessions: [...un.sessions].sort((a, b) => (a.id < b.id ? -1 : 1)) })
+
+/** Deux états qui montrent la même chose : ni le battement, ni l'ordre des conversations ne comptent. */
+export const memeEtat = (a: EtatApplication | undefined, b: EtatApplication) => a !== undefined && ceQuiSeVoit(a) === ceQuiSeVoit(b)
 
 /**
  * Les fiches écrites qui doivent partir : conversation cachée, archivée, ou
