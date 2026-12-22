@@ -287,11 +287,18 @@ vues.plateau = (() => {
     clavier.addEventListener('focusin', e => survoler(aId(e))); clavier.addEventListener('focusout', () => survoler(null)); clavier.onclick = e => { const x = aId(e); if (x) choisir(x.id); };
 
     /* ----- Boucle ----- */
-    let avant = 0, dessinees = 0, boucle = 0;
+    let avant = 0, dessinees = 0, boucle = 0, touche = 0;
+    /* La page peut rester ouverte toute la journée à côté d'autre chose : une soixantaine d'images par seconde quand on se sert de la vue
+       ou qu'elle se déplace, une trentaine quand les androïdes travaillent seuls. La marge de 7 ms garde un écran à 60 Hz sur 60 et 30 ;
+       un écran à 144 Hz fait 72 et 36. */
+    const MARGE = 7, rythme = now => anim || geste || now - touche < 2e3 ? 60 : 30;
+    for (const g of ['pointermove', 'pointerdown', 'wheel', 'keydown']) hote.addEventListener(g, () => { touche = performance.now(); }, { capture:true, passive:true });
     const doux = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    function jauger(ms) { if (ms > 400 || enCharge) return; lenteur = lenteur * .96 + (ms > 36 ? .04 : 0); if (lenteur > .6 && finesse > 1) { finesse = Math.max(1, finesse * .8); lenteur = 0; renderer.setPixelRatio(finesse); } }
+    function jauger(ms, voulu) { if (ms > 400 || enCharge) return; lenteur = lenteur * .96 + (ms > voulu + 19 ? .04 : 0); if (lenteur > .6 && finesse > 1) { finesse = Math.max(1, finesse * .8); lenteur = 0; renderer.setPixelRatio(finesse); } }
     function image(now) { boucle = requestAnimationFrame(image); dessiner(now); }
-    const dessiner = proteger(now => { jauger(now - avant); const dt = Math.min(.05, (now - avant) / 1000); avant = now;
+    const dessiner = proteger(now => {
+      const ecart = now - avant, voulu = 1000 / rythme(now); if (ecart < voulu - MARGE) return;
+      jauger(ecart, voulu); const dt = Math.min(.05, ecart / 1000); avant = now;
       if (anim) { anim.t = Math.min(1, anim.t + dt / 1.1); const u = doux(anim.t); for (const k in anim.a) vue[k] = anim.de[k] + (anim.a[k] - anim.de[k]) * u; estrades.forEach((e, i) => { const s = anim.es[i]; e.x = s.x + (e.vx - s.x) * u; e.z = s.z + (e.vz - s.z) * u; e.h = s.h + (e.vh - s.h) * u; e.debout = s.d + ((e.vd || 0) - s.d) * u; }); if (anim.t >= 1) anim = null; }
       camera0(camera, vue); if (charge()) return;
       decor.animer?.(calme ? 0 : now / 1000, calme ? 0 : dt, camera); poser(now / 1000); eclairer(dt); renderer.render(scene, camera); dessinees++; placer();

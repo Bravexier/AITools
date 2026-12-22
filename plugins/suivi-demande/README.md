@@ -4,7 +4,7 @@ Montre dans **une seule page** toutes les conversations Claude Code en cours et 
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
 - **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation.
-- **Vue 3D** : les mêmes tâches en estrades, dans l'un des six décors du menu « Décor » (Toit de nuit, Îles brisées, Temple englouti, Station en orbite, Table de jeu, Clairière lumineuse). Chaque appareil retient le sien. Elle ne se charge qu'au premier clic.
+- **Vue 3D** : les mêmes tâches en estrades, dans l'un des six décors du menu « Décor » (Toit de nuit, Îles brisées, Temple englouti, Station en orbite, Table de jeu, Clairière lumineuse). Chaque appareil retient le sien. Elle ne se charge qu'au premier clic, et dessine moitié moins d'images quand on n'y touche pas : elle peut rester ouverte.
 - **Fenêtre à part** : l'application de bureau installe la page comme un programme, avec son icône et ses raccourcis. La fenêtre se rouvre là où elle a été laissée.
 
 | Couleur | Sens |

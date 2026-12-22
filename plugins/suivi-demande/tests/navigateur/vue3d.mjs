@@ -111,6 +111,18 @@ essai('téléphone : le décor en haut, les boutons en bas, et entre les deux l�
   assert.deepEqual(r, { haut: true, bas: true, doigt: true, large: true, milieu: 'CANVAS', pieds: true })
 })
 
+// La page peut rester ouverte toute la journée à côté d'un autre travail de la carte graphique.
+for (const [ou, taille] of [['ordinateur', {}], ['téléphone', { tel: true, largeur: 412, hauteur: 800 }]])
+  essai(`${ou} : la vue dessine moitié moins quand on n’y touche pas, sans perdre en finesse`, taille, async p => {
+    const { repos, geste, finesse } = await p.faire(async () => {
+      const compter = async ms => { const n = aide.sonde().images, t = performance.now(); await aide.dodo(ms); return (aide.sonde().images - n) / (performance.now() - t) * 1000 }, avant = aide.sonde().finesse;
+      await aide.dodo(2500); const repos = await compter(5000);
+      const bouger = setInterval(() => document.querySelector('#v-plateau canvas').dispatchEvent(new PointerEvent('pointermove', { clientX: 300, clientY: 300, bubbles: true, pointerType: 'mouse' })), 50);
+      await aide.dodo(300); const geste = await compter(1500); clearInterval(bouger); return { repos, geste, finesse: [avant, aide.sonde().finesse] }
+    })
+    assert.ok(repos > 15 && repos < 45, `au repos : ${repos.toFixed()} images par seconde`); assert.ok(geste > 1.5 * repos && geste < 100, `sous la main : ${geste.toFixed()} images par seconde, ${repos.toFixed()} au repos`); assert.equal(...finesse)
+  })
+
 /* ----- Un décor qui échoue sur cet appareil ----- */
 const REPLI = nom => ({ pret: true, decor: 'toit', choix: 'toit', retenu: 'toit', marque: null, avis: `« ${nom} » n’a pas tenu sur cet appareil. Le Toit de nuit le remplace.` })
 
