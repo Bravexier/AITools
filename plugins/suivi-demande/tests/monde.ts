@@ -67,6 +67,8 @@ export type Monde = {
   sansArtifactData?: boolean
   /** Le système du PC, tel que le moteur le nomme ; à défaut il n'en dit rien. */
   plateforme?: string
+  /** Un programme lancé qui ne rend jamais la main. */
+  estLent?: boolean
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -115,8 +117,9 @@ export const monde = (on: On, un: Monde = {}) => {
   on('session.cwd', () => ({ value: '/depot' }))
   on('session.root', () => ({ value: '/depot' }))
   on('session.info', () => ({ value: { agentType: 'chef-d-atelier', ...(un.plateforme !== undefined && { platform: un.plateforme }) } }) as never)
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     lances.push([...e.argv])
+    if (un.estLent) await new Promise(() => undefined)
 
     // Relevé sous Windows : l'explorateur rend 1 même quand le lien s'est ouvert.
     return { value: { exitCode: 1, stdout: '', stderr: '' } } as never

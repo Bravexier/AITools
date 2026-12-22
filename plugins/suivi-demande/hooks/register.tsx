@@ -692,8 +692,9 @@ const guetterLesClics = async ($: EngineInterface) => {
   // Réservé dans la mémoire du PC : ni la lecture suivante, ni une autre session, ni un rechargement ne le rejouent.
   const { value, version } = await $.store.get('clic', { isVersioned: true })
   if (value === clic.numero || !(await $.store.set('clic', clic.numero, { ifVersion: version })).isSet) return
-  // Son code de sortie ne dit rien : l'explorateur rend 1 même quand le lien s'est ouvert.
-  await $.process.run([programme, lienDe(clic.id)]).catch(() => undefined)
+  // Sans l'attendre : un clic suivant ne doit pas patienter derrière lui. Son code de sortie ne dit rien :
+  // l'explorateur rend 1 même quand le lien s'est ouvert.
+  void $.process.run([programme, lienDe(clic.id)]).catch(() => undefined)
 }
 
 /** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */

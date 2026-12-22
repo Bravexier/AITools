@@ -142,7 +142,7 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 
 - Rejoindre une conversation dépend de l'endroit où la page est ouverte :
   - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
-  - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur et répond en une à deux secondes, un peu plus au premier clic ;
+  - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur, d'où quelques secondes d'attente ;
   - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
   - sur un téléphone, la page donne le titre à chercher.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.

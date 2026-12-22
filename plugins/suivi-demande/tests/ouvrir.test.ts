@@ -54,6 +54,17 @@ test('ne s’ouvre jamais : un vieux clic, une conversation cachée ou inconnue,
   expect(lectures(un)).toBeGreaterThan(faux.length)
 })
 
+test('Windows tarde à rendre la main : le clic suivant s’ouvre quand même', REGLE, async ($, on) => {
+  const un = monde(on, unPc({ estLent: true }))
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  for (const rang of [0, 1]) {
+    cliquer(un, DEPART + 10_000 + rang * 6000, { id: VOISINE, numero: `n${rang}` })
+    await avancer(un.temps, 6000)
+  }
+  expect(un.lances.length).toBe(2)
+})
+
 test('un clic déjà pris par une autre session, ou avant un rechargement, ne rouvre rien', REGLE, async ($, on) => {
   const un = monde(on, unPc({ memoire: { clic: 'n1' } }))
   await demarrer($)
