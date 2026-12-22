@@ -32,6 +32,7 @@ const conversation = (id: string, plus: Partial<Conversation> = {}): Conversatio
   archivee: false,
   ...plus,
 })
+const groupeInconnu = ({ groupe: _g, ...une }: Conversation): Conversation => une
 const composer = (liste: Conversation[], plus: Partial<Parameters<typeof composerEtat>[1]> = {}) =>
   composerEtat(liste, { groupes: GROUPES, cachees: CACHEES, retenues: RIEN, maintenant: T, ...plus })
 
@@ -79,7 +80,7 @@ test('ce qui est caché ne sort pas : par groupe, par conversation, par parent, 
     conversation('local_comptes', { groupe: COFFRE }),
     conversation('local_secrete'),
     conversation('local_fille', { parent: 'local_secrete' }),
-    { ...conversation('local_floue'), groupe: undefined },
+    groupeInconnu(conversation('local_floue')),
     conversation('local_vieille', { archivee: true }),
   ]
   const etat = composer(liste)
@@ -122,7 +123,8 @@ test('la date de création vient de la conversation, ou de ce qui est déjà con
 
 test('le réglage des cachées : absent, vide, par nom, par identifiant, inconnu', () => {
   expect(lireCaches(undefined, { groupes: [COFFRE.id], conversations: [] }, GROUPES)).toEqual({ inconnus: [] })
-  expect(lireCaches('', undefined, GROUPES).cachees).toEqual({ groupes: [], conversations: [] })
+  expect(lireCaches('', undefined, GROUPES)).toEqual({ inconnus: [] })
+  expect(lireCaches('Aucun', undefined, GROUPES).cachees).toEqual({ groupes: [], conversations: [] })
   expect(lireCaches(' coffre , local_x', { groupes: [], conversations: ['local_y'] }, GROUPES).cachees).toEqual({
     groupes: [COFFRE.id],
     conversations: ['local_y', 'local_x'],
@@ -137,7 +139,7 @@ test('les fiches à effacer : cachées ou archivées, jamais une absente ni une 
     conversation('local_vue'),
     conversation('local_comptes', { groupe: COFFRE }),
     conversation('local_vieille', { archivee: true }),
-    { ...conversation('local_floue'), groupe: undefined },
+    groupeInconnu(conversation('local_floue')),
   ]
   const ecrites = ['local_vue', 'local_comptes', 'local_vieille', 'local_floue', 'local_absente', 'local_secrete', 'cloud_1']
   expect(fichesAEffacer(liste, CACHEES, ecrites)).toEqual(['local_comptes', 'local_vieille', 'local_secrete'])

@@ -1,310 +1,77 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Cadre, Compteur, Demande, Etat, Installation, Jauge, Page, Phase, SousTache } from '../types'
+import type {
+  Agent,
+  Bail,
+  Cachees,
+  Cadre,
+  Conversation,
+  Demande,
+  EtatApplication,
+  Groupe,
+  Installation,
+  JaugeSemaine,
+  Signal,
+  SousTache,
+  Suivi,
+} from '../types'
+
+import { appeler, ecrire, effacer } from './base'
+import { consigne, OUTIL, REGLAGES, schema } from './consigne'
+import {
+  estInstallee,
+  etapesDe,
+  garderLesLectures,
+  installationDe,
+  lireCompteur,
+  lireJaugeDuGardien,
+  mesurerLesTemps,
+  noterJauge,
+  sousTaches,
+} from './demande'
+import { aQuelqueChoseADire, composerFiche, estAuTravail } from './fiche'
+import { nombre, texte } from './outils'
+import { aAvance, estDuProprietaire, estInachevee, finirListe, lireFin, lireListe } from './plan'
+import {
+  composerEtat,
+  estCachee,
+  fichesAEffacer,
+  lireCaches,
+  lireConversation,
+  lireConversations,
+  lireGroupes,
+  lireJaugeSemaine,
+  memeEtat,
+  prendreBail,
+} from './veille'
 
 const MOD = 'suivi-demande'
-/** Le panneau texte des versions 1.1 et avant : refermé s'il reste ouvert, le suivi n'est plus que la page. */
-const ANCIEN_PANNEAU = 'suivi-demande'
-const OUTIL = 'mcp__suivi-demande__suivre'
-/** Le fichier par lequel un dépôt règle le suivi (aujourd'hui : son site d'installation). */
-const REGLAGES = '.claude/suivi-demande.json'
+/** La liste d'étapes que l'application demande à chaque session. */
+const PLAN = 'mcp__ccd_turn__update_plan'
+const APPLICATION = 'ccd_session_mgmt'
+
+const MINUTE = 60_000
+const BATTEMENT_MS = 5000
+const VEILLE_MS = 10_000
+const GROUPES_MS = 10 * MINUTE
+const JAUGE_MS = 5 * MINUTE
+/** Après trois lectures ratées de suite, une session laisse la veille à une autre. */
+const ECHECS_MAX = 3
+const REPOS_MS = 5 * MINUTE
+/** Une demande déclarée puis oubliée ne masque pas la suite. */
+const OUBLI_MS = 24 * 60 * MINUTE
+const MENAGE_MS = 24 * 60 * MINUTE
 
 // Changer l'étiquette quand la forme d'une valeur change : elle écarte ce
 // qu'une version précédente a rangé, qui survit à un rechargement.
-const suivi = atom({ plugin: 'suivi-demande', key: 'suivi' } as const, { demande: null }, { shape: 'suivi-3' })
-const agents = atom({ plugin: 'suivi-demande', key: 'agents' } as const, [], { shape: 'agents-1' })
-const principal = atom(
-  { plugin: 'suivi-demande', key: 'principal' } as const,
-  { estActif: false, attendReponse: false },
-  { shape: 'principal-2' },
-)
-const page = atom({ plugin: 'suivi-demande', key: 'page' } as const, {}, { shape: 'page-2' })
+const suivi = atom({ plugin: 'suivi-demande', key: 'suivi' } as const, { demande: null }, { shape: 'suivi-4' })
+const agents = atom({ plugin: 'suivi-demande', key: 'agents' } as const, [], { shape: 'agents-2' })
+const principal = atom({ plugin: 'suivi-demande', key: 'principal' } as const, { estActif: false }, { shape: 'principal-3' })
 const cadre = atom({ plugin: 'suivi-demande', key: 'cadre' } as const, { estCloud: false }, { shape: 'cadre-1' })
 
-const ETATS: readonly Etat[] = ['faite', 'en_cours', 'programmee', 'en_attente', 'bloquee']
-
-type Etape = readonly [Phase, string]
-
-/** Les étapes affichées : GitHub seulement en cloud, l'installation seulement si le dépôt la règle. */
-export const etapesDe = (un: Cadre): readonly Etape[] => [
-  ['analyse', 'Analyse'],
-  ['developpement', 'Développement'],
-  ['verification', 'Vérification'],
-  ...(un.estCloud ? ([['publication', 'Publication'], ['ci', 'CI'], ['fusion', 'Fusion']] as const) : []),
-  ...(un.installation !== undefined ? ([['installation', 'Installation']] as const) : []),
-]
-
-/** Publier la page : l'outil Artifact du harnais, ou le serveur MCP claude-artifacts qui ne lit pas le cache des plugins. */
-const PUBLIER =
-  'outil Artifact, `capabilities: {"db": {}, "user": {}}`, icône `activity` ; sans outil Artifact : copie-la dans ton scratchpad, `publish_files`, puis `declare_capabilities` avec ces capacités'
-const SUPPRIMER = 'Artifact, action delete, ou `delete_artifact`'
-
-const consigne = (un: Cadre, racine: string) =>
-  [
-    '## Suivi de la demande',
-    `Le propriétaire suit la demande en cours dans une page publiée, tenue par l'outil ${OUTIL}. Une demande qui ne change aucun fichier (question, analyse en lecture) n'ouvre pas de suivi.`,
-    "- Au premier message d'une demande : `nouvelle: true`, le but en une phrase, les sous-tâches prévues et la durée estimée de chacune en minutes. La page les montre en plan : `vague` (1, 2… ; une même vague se fait en parallèle) et `depend_de` (les `id` ou titres à finir avant).",
-    "- À chaque point d'étape : l'`avancement` (%) des sous-tâches en cours ; `bloquee` pour une sous-tâche arrêtée par un obstacle, `en_attente` pour une qui attend le propriétaire.",
-    `- Quand il poursuit la demande, puis à chaque changement d'état d'une sous-tâche${un.estCloud ? ', de phase, de branche, de PR ou de CI' : ' ou de phase'} : seulement les champs qui changent (\`sous_taches\` se donne toujours en entier).`,
-    '- Quand tu attends sa réponse ou son accord : `attente`, en une phrase ; une chaîne vide quand ce n’est plus le cas.',
-    "- Un appel par changement, groupé avec tes autres appels d'outils ; ne commente pas le suivi dans tes réponses.",
-    `- Si le résultat de l'outil dit « aucune page reliée » : lis puis publie telle quelle ${racine}/page/suivi-demande.html (${PUBLIER} ; la page est déjà conçue), puis donne son adresse dans \`page\`.`,
-    ...(un.estCloud && un.installation === undefined
-      ? [
-          '- Ta propre fusion de la PR clôt le suivi sans toi. Si la PR est fusionnée autrement (événement GitHub, fusion par le propriétaire) : `phase: "terminee"`.',
-        ]
-      : []),
-    ...(un.estCloud
-      ? [
-          `- Si la demande modifie un autre dépôt que le dossier de la session : \`depot\`, son chemin absolu, dès le premier appel. Ses réglages (${REGLAGES}) y sont lus : ils peuvent ajouter une étape d'installation.`,
-        ]
-      : []),
-    ...(un.installation !== undefined
-      ? [
-          `- Après la fusion (la tienne est constatée sans toi ; une fusion faite autrement se déclare par \`phase: "installation"\`) : \`version_cible\`, la version attendue sur ${un.installation.nom}.${un.installation.consigne !== undefined ? ` ${un.installation.consigne}` : ''} Le suivi se clôt quand cette version est servie. Entre deux tours rien ne tourne : programme un rappel (\`send_later\`) pour revenir le constater.`,
-        ]
-      : []),
-    ...(un.estCloud
-      ? []
-      : ['- Ne clos pas le suivi de toi-même : le propriétaire le clôt par `/suivi clore`, ou te le demande (`phase: "terminee"`).']),
-    `- Quand l'outil ou le mod te donne une page à supprimer, supprime-la (${SUPPRIMER} ; le propriétaire confirme dans l'application).`,
-    `Le temps passé et les agents${un.estCloud ? ", l'ouverture et la fusion d'une PR" : ''} sont suivis sans toi.`,
-  ].join('\n')
-
-const schema = (un: Cadre) => ({
-  type: 'object',
-  properties: {
-    nouvelle: {
-      type: 'boolean',
-      description: 'true pour une nouvelle demande : remplace le suivi en cours. Le même but reprend le suivi sans remettre le temps à zéro.',
-    },
-    but: { type: 'string', description: 'Le but de la demande, en une phrase.' },
-    sous_taches: {
-      type: 'array',
-      description: 'La liste entière des sous-tâches, dans leur ordre.',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: 'Nom court que citent les dépendances ; le titre à défaut.' },
-          titre: { type: 'string' },
-          etat: {
-            type: 'string',
-            enum: ETATS,
-            description: '`en_attente` : attend le propriétaire ; `bloquee` : arrêtée par un obstacle.',
-          },
-          vague: {
-            type: 'number',
-            description: 'Vague du plan, à partir de 1 : les sous-tâches d’une même vague peuvent se faire en parallèle.',
-          },
-          depend_de: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Les sous-tâches (id ou titre) qui doivent être finies avant celle-ci.',
-          },
-          avancement: { type: 'number', description: 'Avancement en pourcentage, de 0 à 100.' },
-          minutes: { type: 'number', description: 'Durée estimée, en minutes.' },
-          agent: { type: 'string', description: "L'agent qui la porte, s'il y en a un." },
-          compteur: {
-            type: 'object',
-            description:
-              "Avancement qu'un programme écrit dans un fichier JSON local (époque d'un entraînement, lot d'un traitement) : le mod le relit seul une fois par minute et l'affiche sur la sous-tâche, même session inactive. Redonne-le à chaque appel qui redonne la sous-tâche.",
-            properties: {
-              fichier: { type: 'string', description: 'Chemin absolu du fichier JSON.' },
-              cle: { type: 'string', description: 'Clé de la valeur, au premier niveau du JSON (un nombre).' },
-              total_cle: { type: 'string', description: 'Clé du total, au premier niveau du JSON.' },
-              libelle: { type: 'string', description: 'Libellé affiché devant la valeur, par exemple « Époque ».' },
-              decalage: { type: 'number', description: 'Ajouté à la valeur lue : 1 quand le fichier compte à partir de 0.' },
-            },
-            required: ['fichier', 'cle'],
-          },
-        },
-        required: ['titre', 'etat'],
-      },
-    },
-    reste_minutes: { type: 'number', description: 'Reste à faire estimé, en minutes.' },
-    phase: {
-      type: 'string',
-      // En cloud, l'étape d'installation est toujours proposée : les réglages d'un dépôt peuvent arriver après l'enregistrement de l'outil.
-      enum: [...new Set([...etapesDe(un).map(([cle]) => cle), ...(un.estCloud ? ['installation'] : []), 'terminee'])],
-      description: '`terminee` clôt le suivi. `installation` n’existe que si le dépôt règle un site d’installation.',
-    },
-    ...(un.estCloud && {
-      branche: { type: 'string' },
-      pr: { type: 'number', description: 'Numéro de la PR.' },
-      ci: { type: 'string', enum: ['en_cours', 'verte', 'rouge'] },
-    }),
-    ...(un.estCloud && {
-      depot: {
-        type: 'string',
-        description: 'Chemin absolu du dépôt que la demande modifie, quand ce n’est pas le dossier de la session.',
-      },
-      version_cible: {
-        type: 'string',
-        description:
-          'Version attendue sur le site d’installation pour cette demande, par exemple 1.4.2. Sans effet si le dépôt ne règle pas de site.',
-      },
-    }),
-    attente: { type: 'string', description: 'Ce qui est attendu du propriétaire ; vide pour lever l’attente.' },
-    jauge_hebdo: {
-      type: 'number',
-      description: 'Limite hebdomadaire consommée, en pourcentage, si tu la lis (outil get_usage) : la page en déduit la part de la demande.',
-    },
-    page: { type: 'string', description: 'Adresse claude.ai de la page publiée qui affiche le suivi.' },
-  },
-})
-
-const texte = (valeur: unknown) =>
-  typeof valeur === 'string' && valeur.trim() !== '' ? valeur.trim() : undefined
-
-const nombre = (valeur: unknown) =>
-  typeof valeur === 'number' && Number.isFinite(valeur) && valeur >= 0 ? valeur : undefined
-
-const compteurDe = (valeur: unknown): Compteur | undefined => {
-  if (typeof valeur !== 'object' || valeur === null) return undefined
-  const brut = valeur as Record<string, unknown>
-  const fichier = texte(brut.fichier)
-  const cle = texte(brut.cle)
-  if (fichier === undefined || cle === undefined) return undefined
-  const totalCle = texte(brut.total_cle)
-  const libelle = texte(brut.libelle)
-  const decalage =
-    typeof brut.decalage === 'number' && Number.isFinite(brut.decalage) && brut.decalage !== 0 ? brut.decalage : undefined
-
-  return {
-    fichier,
-    cle,
-    ...(totalCle !== undefined && { totalCle }),
-    ...(libelle !== undefined && { libelle }),
-    ...(decalage !== undefined && { decalage }),
-  }
-}
-
-const sousTaches = (valeur: unknown): SousTache[] | undefined => {
-  if (!Array.isArray(valeur)) return undefined
-
-  return valeur.flatMap((brut: unknown): SousTache[] => {
-    if (typeof brut !== 'object' || brut === null) return []
-    const une = brut as Record<string, unknown>
-    const titre = texte(une.titre)
-    if (titre === undefined) return []
-    const etat = ETATS.find(connu => connu === une.etat) ?? 'programmee'
-    const minutes = nombre(une.minutes)
-    const agent = texte(une.agent)
-    const compteur = compteurDe(une.compteur)
-    const id = texte(une.id)
-    const vague = nombre(une.vague) !== undefined && Number(une.vague) >= 1 ? Math.floor(Number(une.vague)) : undefined
-    const dependDe = Array.isArray(une.depend_de)
-      ? [...new Set(une.depend_de.flatMap(cite => (texte(cite) === undefined ? [] : [texte(cite) as string])))]
-      : []
-    const avancement = nombre(une.avancement) === undefined ? undefined : Math.min(100, Math.round(Number(une.avancement)))
-
-    return [
-      {
-        ...(id !== undefined && { id }),
-        titre,
-        etat,
-        ...(vague !== undefined && { vague }),
-        ...(dependDe.length > 0 && { dependDe }),
-        ...(avancement !== undefined && { avancement }),
-        ...(minutes !== undefined && { minutes }),
-        ...(agent !== undefined && { agent }),
-        ...(compteur !== undefined && { compteur }),
-      },
-    ]
-  })
-}
-
-/** Lit un compteur dans le contenu de son fichier ; rien si le JSON est invalide ou n'a pas la valeur. */
-export const lireCompteur = (contenu: string, compteur: Compteur): { valeur: number; total?: number } | undefined => {
-  let donnees: unknown
-  try {
-    donnees = JSON.parse(contenu)
-  } catch {
-    return undefined
-  }
-  if (typeof donnees !== 'object' || donnees === null) return undefined
-  const champs = donnees as Record<string, unknown>
-  const brute = champs[compteur.cle]
-  if (typeof brute !== 'number' || !Number.isFinite(brute)) return undefined
-  const total = compteur.totalCle === undefined ? undefined : nombre(champs[compteur.totalCle])
-  const valeur = brute + (compteur.decalage ?? 0)
-
-  // Un fichier qui compte à partir de 0 donne, à la fin, le total lui-même : le décalage ne le dépasse pas.
-  return total === undefined ? { valeur } : { valeur: Math.min(valeur, total), total }
-}
-
-const memeLecture = (a: Compteur, b: Compteur) =>
-  a.fichier === b.fichier && a.cle === b.cle && a.totalCle === b.totalCle && a.decalage === b.decalage
-
-/** Une sous-tâche redonnée garde la dernière lecture de son compteur, s'il lit toujours la même chose. */
-const garderLesLectures = (liste: SousTache[] | undefined, avant: readonly SousTache[] = []) =>
-  liste?.map(une => {
-    const compteur = une.compteur
-    if (compteur === undefined) return une
-    const lu = avant.find(autre => autre.compteur !== undefined && memeLecture(autre.compteur, compteur))?.compteur
-    if (lu?.valeur === undefined) return une
-
-    return { ...une, compteur: { ...compteur, valeur: lu.valeur, ...(lu.total !== undefined && { total: lu.total }) } }
-  })
-
-const cleDe = (une: SousTache) => une.id ?? une.titre
-
-/**
- * Le temps passé « en cours » se mesure ici : une sous-tâche qui y entre note son début, une qui en sort
- * ajoute la période à `passeMs`. Une sous-tâche redonnée garde ses mesures (même id, ou même titre).
- */
-export const mesurerLesTemps = (liste: SousTache[], avant: readonly SousTache[], maintenant: number): SousTache[] =>
-  liste.map(une => {
-    const ancienne = avant.find(autre => cleDe(autre) === cleDe(une))
-    const passeMs = ancienne?.passeMs ?? 0
-    const depuis = ancienne?.depuis
-    const { depuis: _d, passeMs: _p, ...reste } = une
-    if (une.etat === 'en_cours') {
-      return { ...reste, depuis: depuis ?? maintenant, ...(passeMs > 0 && { passeMs }) }
-    }
-    const total = passeMs + (depuis === undefined ? 0 : Math.max(0, maintenant - depuis))
-
-    return { ...reste, ...(total > 0 && { passeMs: total }) }
-  })
-
-/** Ajoute un relevé de la jauge hebdomadaire ; une baisse de plus de 5 points est une remise à zéro. */
-export const noterJauge = (jauge: Jauge | undefined, valeur: number, t: number): Jauge => {
-  if (jauge === undefined) return { debut: valeur, valeur, cumul: 0, t }
-  if (t < jauge.t) return jauge
-  if (valeur < jauge.valeur - 5) return { debut: 0, valeur, cumul: jauge.cumul + jauge.valeur - jauge.debut, t }
-
-  return { ...jauge, valeur, t }
-}
-
-export const estPlusRecente = (version: string, reference: string) => {
-  const a = version.split('.').map(Number)
-  const b = reference.split('.').map(Number)
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
-  }
-
-  return false
-}
-
-/** La demande est installée quand le site sert sa version, ou une plus récente : une version voisine plus ancienne ne compte pas. */
-export const estInstallee = (versionServie: string, versionCible: string) => !estPlusRecente(versionCible, versionServie)
-
-/** Lit le bloc `installation` des réglages d'un dépôt ; rien si le fichier ne le donne pas en entier. */
-export const installationDe = (contenu: string): Installation | undefined => {
-  try {
-    const bloc = (JSON.parse(contenu) as { installation?: Record<string, unknown> }).installation
-    const url = texte(bloc?.url)
-    const motif = texte(bloc?.motif)
-    if (url === undefined || motif === undefined || !url.startsWith('https://')) return undefined
-    new RegExp(motif)
-    const note = texte(bloc?.consigne)
-
-    return { nom: texte(bloc?.nom) ?? 'le site', url, motif, ...(note !== undefined && { consigne: note }) }
-  } catch {
-    return undefined
-  }
-}
+/** Les réglages du plugin : l'adresse de la page, et ce qui ne sort jamais du PC. */
+let reglages: { page?: unknown; caches?: unknown } = {}
 
 /** Où tourne la session et ce que le dépôt règle. Sans GitHub (session locale), pas d'installation non plus. */
 const etablirLeCadre = async ($: EngineInterface, depots: readonly (string | undefined)[] = []) => {
@@ -342,21 +109,7 @@ const versionServie = async ($: EngineInterface, site: Installation) => {
 }
 
 const modifier = ($: EngineInterface, changer: (demande: Demande) => Demande) =>
-  update($, suivi, etat => (etat.demande === null ? etat : { demande: changer(etat.demande) }))
-
-const releverLesAgents = async ($: EngineInterface) => {
-  const liste = await $.agent.list()
-  const releve: Agent[] = liste.map(un => ({
-    id: un.id,
-    type: un.type,
-    description: un.description,
-    statut: un.status,
-    debut: un.startTime,
-    ...(un.parentId !== undefined && { parentId: un.parentId }),
-  }))
-  const avant = await read($, agents)
-  if (JSON.stringify(avant) !== JSON.stringify(releve)) await update($, agents, () => releve)
-}
+  update($, suivi, etat => (etat.demande === null ? etat : { ...etat, demande: changer(etat.demande) }))
 
 /** Un fichier de compteur n'est pas relu avant ce délai. */
 const RELECTURE_MS = 60_000
@@ -364,10 +117,6 @@ const derniereLecture = new Map<string, number>()
 /** Clé de `derniereLecture` pour l'état du gardien. */
 const GARDIEN = '<gardien>'
 
-/**
- * Relit les fichiers des compteurs, chacun au plus une fois par minute. Un
- * fichier absent ou illisible ne change rien : la dernière valeur reste.
- */
 /** Le fichier d'état du gardien (plugin consommation), qui garde la dernière jauge relevée. */
 const etatDuGardien = async ($: EngineInterface) => {
   // Le moteur veut le nom de chaque variable écrit en toutes lettres à l'appel.
@@ -380,20 +129,6 @@ const etatDuGardien = async ($: EngineInterface) => {
     texte(await $.env.get('USERPROFILE').catch(() => undefined))
 
   return maison === undefined ? undefined : `${maison}/.claude/gardien/gardien.json`
-}
-
-/** Lit `{"jauge": {"valeur": 42.5, "t": "<ISO>"}}` ; rien si le fichier ne la porte pas. */
-export const lireJaugeDuGardien = (contenu: string): { valeur: number; t: number } | undefined => {
-  try {
-    const jauge = (JSON.parse(contenu) as { jauge?: { valeur?: unknown; t?: unknown } }).jauge
-    const valeur = nombre(jauge?.valeur)
-    const t = typeof jauge?.t === 'string' ? Date.parse(jauge.t) : NaN
-    if (valeur === undefined || valeur > 100 || !Number.isFinite(t)) return undefined
-
-    return { valeur, t }
-  } catch {
-    return undefined
-  }
 }
 
 /** Au plus une fois par minute, comme les compteurs. */
@@ -410,6 +145,10 @@ const releverLaJauge = async ($: EngineInterface) => {
   await modifier($, une => ({ ...une, jauge: noterJauge(une.jauge, lue.valeur, lue.t) }))
 }
 
+/**
+ * Relit les fichiers des compteurs, chacun au plus une fois par minute. Un
+ * fichier absent ou illisible ne change rien : la dernière valeur reste.
+ */
 const releverLesCompteurs = async ($: EngineInterface) => {
   const { demande } = await read($, suivi)
   if (demande === null) return
@@ -441,305 +180,351 @@ const releverLesCompteurs = async ($: EngineInterface) => {
   }
 }
 
-const cleDeSession = async ($: EngineInterface) => `suivi:${await $.session.id()}`
-let derniereSauvegarde = ''
+const releverLesAgents = async ($: EngineInterface) => {
+  const liste = await $.agent.list()
+  const maintenant = await $.clock.now()
+  const avant = await read($, agents)
+  const releve: Agent[] = liste.map(un => {
+    const ancien = avant.find(autre => autre.id === un.id)
+    const releves: Agent = {
+      id: un.id,
+      type: un.type,
+      description: un.description,
+      statut: un.status,
+      debut: un.startTime,
+      ...(un.parentId !== undefined && { parentId: un.parentId }),
+    }
 
-/** Garde le suivi au-delà d'un redémarrage de la session : `$.state` ne survit qu'à un rechargement du mod. */
+    return estAuTravail(releves) ? releves : { ...releves, fin: ancien?.fin ?? maintenant }
+  })
+  // Ceux d'avant un redémarrage : le moteur ne les connaît plus, ils ne travaillent plus.
+  const disparus = avant
+    .filter(un => !releve.some(autre => autre.id === un.id))
+    .map(un => (estAuTravail(un) ? { ...un, statut: 'killed', fin: maintenant } : un))
+  const suite = [...disparus, ...releve].slice(-60)
+  if (JSON.stringify(avant) !== JSON.stringify(suite)) await update($, agents, () => suite)
+}
+
+/** La conversation telle que l'application la voit ; absente tant qu'elle n'a pas répondu. */
+let moi: Conversation | undefined
+let groupes: readonly Groupe[] = []
+
+/** Où la fiche s'écrit. Sur le PC l'identifiant de l'application ; dans le cloud celui du moteur. */
+const identifiant = async ($: EngineInterface): Promise<string | undefined> => {
+  if ((await read($, cadre)).estCloud) return `cloud_${await $.session.id()}`
+
+  return moi?.id ?? texte(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined))
+}
+
+/** L'adresse de la page : le réglage du plugin sur le PC, `SUIVI_PAGE` dans le cloud. Sans elle, rien n'est écrit. */
+const adresseDeLaPage = async ($: EngineInterface) => {
+  const brute = (await read($, cadre)).estCloud ? await $.env.get('SUIVI_PAGE').catch(() => undefined) : reglages.page
+
+  return texte(brute)?.replace(/[?#].*$/, '')
+}
+
+const seLire = async ($: EngineInterface) => {
+  const { texte: lu, estErreur } = await appeler($, APPLICATION, 'get_session', { session_id: 'self' })
+
+  return estErreur ? undefined : lireConversation(lu)
+}
+
+const relireLesGroupes = async ($: EngineInterface) => {
+  const { texte: lu, estErreur } = await appeler($, 'ccd_sidebar', 'list_groups', {})
+  groupes = (estErreur ? undefined : lireGroupes(lu)) ?? groupes
+}
+
+const lesCachees = async ($: EngineInterface) => {
+  const gardees = (await $.store.get('cachees')) as Partial<Cachees> | undefined
+  const lues = lireCaches(reglages.caches, gardees, groupes)
+  if (lues.inconnus.length === 0) return lues
+  await relireLesGroupes($)
+
+  return lireCaches(reglages.caches, gardees, groupes)
+}
+
+const refusDesCachees = (inconnus: readonly string[]) =>
+  inconnus.length > 0
+    ? `rien n’est écrit : le réglage \`caches\` nomme un groupe inconnu (${inconnus.join(', ')})`
+    : 'rien n’est écrit : le réglage `caches` est vide (écris `aucun` s’il n’y a rien à cacher)'
+
+let derniereSauvegarde = ''
+let estRestauree = false
+
+/** Garde la fiche au-delà d'un redémarrage : `$.state` ne survit qu'à un rechargement du mod. `retenue:` dit au veilleur qu'elle a encore quelque chose à montrer. */
 const sauver = async ($: EngineInterface) => {
-  const garde = { demande: (await read($, suivi)).demande, page: await read($, page) }
+  const id = await identifiant($)
+  if (id === undefined || !estRestauree) return
+  const garde = { suivi: await read($, suivi), agents: (await read($, agents)).slice(-40) }
   const empreinte = JSON.stringify(garde)
   if (empreinte === derniereSauvegarde) return
-  const rienAGarder = garde.demande === null && garde.page.url === undefined && garde.page.aSupprimer === undefined
-  if (rienAGarder) await $.store.delete(await cleDeSession($))
-  else await $.store.set(await cleDeSession($), garde)
+  await $.store.set(`fiche:${id}`, garde)
+  if (aQuelqueChoseADire(garde.suivi)) await $.store.set(`retenue:${id}`, 1)
+  else await $.store.delete(`retenue:${id}`)
   derniereSauvegarde = empreinte
 }
 
+/** Reprend la fiche gardée, avant toute écriture : une session redémarrée n'efface pas sa question en attente. */
 const restaurer = async ($: EngineInterface) => {
-  if ((await read($, suivi)).demande !== null) return
-  const garde = await $.store.get(await cleDeSession($))
-  if (typeof garde !== 'object' || garde === null) return
-  const { demande, page: cible } = garde as { demande?: Demande | null; page?: Page }
-  const adresse = cible?.url
-  const aSupprimer = cible?.aSupprimer
-  // Une demande gardée par une version d'une autre forme n'est pas reprise.
-  if (demande !== undefined && demande !== null && typeof demande.tours === 'number') {
-    await update($, suivi, () => ({ demande }))
+  if (estRestauree) return
+  const id = await identifiant($)
+  if (id === undefined) return
+  const actuel = await read($, suivi)
+  estRestauree = true
+  if (actuel.demande !== null || actuel.liste !== undefined || actuel.attente !== undefined) return
+  const garde = (await $.store.get(`fiche:${id}`)) as { suivi?: Suivi; agents?: Agent[] } | undefined
+  if (garde?.suivi !== undefined) {
+    const { suivi: ancien, agents: equipe = [] } = garde
+    await update($, suivi, () => ancien)
+    await update($, agents, () => equipe)
+
+    return
   }
-  // La version du document n'est pas reprise : la première écriture la redécouvre.
-  if (adresse !== undefined) await update($, page, () => ({ url: adresse }))
-  else if (aSupprimer !== undefined) await update($, page, () => ({ aSupprimer }))
+  // La demande tenue par la version 1.3.2. Sa page n'est ni reprise ni supprimée.
+  const ancienne = (await $.store.get(`suivi:${await $.session.id()}`)) as
+    | { demande?: (Demande & { attente?: string }) | null }
+    | undefined
+  const demande = ancienne?.demande
+  if (demande == null || typeof demande.tours !== 'number') return
+  const { attente, ...reste } = demande
+  const maintenant = await $.clock.now()
+  await update($, suivi, () => ({
+    demande: reste,
+    declareLe: maintenant,
+    ...(attente !== undefined && { attente: { texte: attente, depuis: maintenant, origine: 'declaree' as const } }),
+  }))
 }
 
-type Cloture = { but: string; motif: string; le: number }
+const domaineDuCloud = async ($: EngineInterface) =>
+  texte(await $.env.get('SUIVI_DOMAINE').catch(() => undefined)) ??
+  (await $.session.root().catch(() => '')).split(/[\\/]/).filter(Boolean).at(-1) ??
+  'Cloud'
 
-/** L'écriture du serveur MCP claude-artifacts, quand la session n'a pas l'outil `ArtifactData` : son nom par défaut. */
-type OutilMcp = `mcp__${string}__${string}`
-const OUTIL_MCP_ECRIRE: OutilMcp = 'mcp__claude-artifacts__db_write'
-/** Reconnaît l'écriture d'un serveur MCP d'artifacts dans la liste des outils de la session, quel que soit le nom du serveur. */
-const MOTIF_MCP_ECRIRE = /^mcp__[^_].*artifacts.*__db_write$/
-
-/**
- * L'identifiant qu'attend le serveur MCP claude-artifacts (`slug`) : ce qui
- * termine l'adresse de la page (`claude.ai/artifact/{id}`,
- * `claude.ai/code/artifact/{uuid}`), ou l'adresse telle quelle si ce n'en est
- * pas une.
- */
-export const slugDe = (adresse: string): string => {
-  const sans = adresse.trim().replace(/[?#].*$/, '').replace(/\/+$/, '')
-  if (!/^https?:\/\//.test(sans)) return sans
-
-  return sans.slice(sans.lastIndexOf('/') + 1)
-}
-
-/**
- * Les voies d'écriture que la session offre, lues dans `$.tool.list()` :
- * `ArtifactData` et/ou l'outil `db_write` d'un serveur MCP d'artifacts. Une
- * liste illisible ou vide n'exclut rien : on tente les deux.
- */
-export const voiesOffertes = (noms: readonly string[]): { artifact: boolean; mcp?: OutilMcp } => {
-  if (noms.length === 0) return { artifact: true, mcp: OUTIL_MCP_ECRIRE }
-  const mcp = noms.includes(OUTIL_MCP_ECRIRE)
-    ? OUTIL_MCP_ECRIRE
-    : noms.find((nom): nom is OutilMcp => MOTIF_MCP_ECRIRE.test(nom))
-  const artifact = noms.includes('ArtifactData')
-  // Ni l'un ni l'autre listé : la liste peut dater d'avant la connexion du serveur, on tente quand même.
-  if (!artifact && mcp === undefined) return { artifact: true, mcp: OUTIL_MCP_ECRIRE }
-
-  return { artifact, ...(mcp !== undefined && { mcp }) }
-}
-
-/** La voie d'écriture qui a marché la dernière fois : elle est tentée la première. */
-let voie: 'artifact' | 'mcp' = 'artifact'
-/** L'écriture en cours : la suivante l'attend, au lieu d'être perdue (une clôture pendant un battement). */
-let fileDEnvoi: Promise<unknown> = Promise.resolve()
-/** L'écriture en file qui n'est pas encore partie, et la clôture qu'elle portera. */
-let enAttente: Promise<string> | undefined
-let clotureEnAttente: Cloture | undefined
+let dernierBrut = ''
 let dernierEnvoi = ''
+let dernierDetail = 'rien n’a encore été écrit'
+let prochainEssai = -Infinity
+let derniereIdentite = -Infinity
 
-/**
- * Le temps laissé à chaque appel d'outil d'écriture : au-delà, l'appel compte
- * pour un refus « sans réponse ». Un outil resté en suspens (outil MCP différé,
- * serveur muet) bloquait sinon la file, et plus rien n'était écrit.
- */
-export const DELAI_OUTIL_MS = 30_000
-
-/** La version d'un document dans une réponse du serveur MCP : `version` à la racine, dans `results[0]`, `doc` ou `error`. */
-export const versionDans = (texte: string): number | undefined => {
-  try {
-    const lu = JSON.parse(texte) as Record<string, unknown>
-    const candidats = [lu, (lu.results as unknown[] | undefined)?.[0], lu.doc, lu.document, lu.error]
-    for (const un of candidats) {
-      const v = (un as { version?: unknown } | undefined)?.version
-      if (typeof v === 'number' && Number.isInteger(v)) return v
-    }
-  } catch {
-    // Pas du JSON : le motif ci-dessous.
-  }
-  const trouve = /"version"\s*:\s*(\d+)/.exec(texte)?.[1]
-
-  return trouve === undefined ? undefined : Number(trouve)
-}
-
-/** Les noms des outils de la session ; aucun si la liste ne se lit pas. */
-const nomsDesOutils = async ($: EngineInterface): Promise<string[]> => {
-  try {
-    return (await $.tool.list()).map(outil => outil.name)
-  } catch {
-    return []
-  }
-}
-
-/** Écrit l'état dans la base de la page publiée ; rend ce qu'il faut en dire. */
-const pousser = ($: EngineInterface, cloture?: Cloture): Promise<string> => {
-  // Une clôture n'est jamais perdue : la prochaine écriture qui part la porte.
-  if (cloture !== undefined) clotureEnAttente = cloture
-  // Une écriture attend déjà son tour : elle lira l'état au moment de partir, inutile d'en ajouter une.
-  // Sans cela, le battement (5 s) empilait plus vite qu'un outil lent (jusqu'au délai) ne dépilait.
-  if (enAttente !== undefined) return enAttente
-  const tour = fileDEnvoi.then(() => {
-    enAttente = undefined
-    const portee = clotureEnAttente
-    clotureEnAttente = undefined
-
-    return envoyer($, portee)
-  })
-  enAttente = tour
-  fileDEnvoi = tour.catch(() => undefined)
-
-  return tour
-}
-
-const envoyer = async ($: EngineInterface, cloture?: Cloture): Promise<string> => {
-  const cible = await read($, page)
-  if (cible.url === undefined) return 'aucune page reliée'
+/** Écrit `sessions/<id>` si elle a changé ; rend ce qu'il faut en dire. */
+const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
+  const adresse = await adresseDeLaPage($)
+  if (adresse === undefined) return (dernierDetail = 'aucune page réglée')
+  const maintenant = await $.clock.now()
+  if (!estRestauree || maintenant < prochainEssai) return dernierDetail
   const un = await read($, cadre)
-  const contenu = {
-    demande: (await read($, suivi)).demande,
-    agents: await read($, agents),
-    principal: await read($, principal),
-    etapes: etapesDe(un),
-    github: un.estCloud,
-    ...(un.installation !== undefined && { installation: un.installation.nom }),
-    ...(cloture !== undefined && { cloture }),
+  const etat = await read($, suivi)
+  const equipe = await read($, agents)
+  const tour = await read($, principal)
+  // Dans le cloud, un battement par minute de travail : personne d'autre ne dit que la session vit.
+  const brut = JSON.stringify([
+    etat,
+    equipe,
+    tour,
+    // Rangée dans un groupe, une conversation montre enfin son titre et son plan.
+    moi?.groupe?.id ?? null,
+    un.estCloud && tour.estActif ? Math.floor(maintenant / MINUTE) : 0,
+  ])
+  const attendUnGroupe = !un.estCloud && moi?.groupe == null && maintenant - derniereIdentite >= MINUTE
+  if (brut === dernierBrut && !attendUnGroupe) return dernierDetail
+
+  if (!un.estCloud) {
+    // Relue avant chaque écriture : la conversation a pu passer dans un groupe caché.
+    moi = await seLire($)
+    derniereIdentite = maintenant
+    if (moi?.groupe === undefined) {
+      prochainEssai = maintenant + (moi === undefined ? MINUTE : VEILLE_MS)
+      return (dernierDetail = moi === undefined ? 'rien n’est écrit : l’application ne répond pas' : 'rien n’est écrit : groupe pas encore connu')
+    }
+    const { cachees, inconnus } = await lesCachees($)
+    if (cachees === undefined) {
+      prochainEssai = maintenant + MINUTE
+      return (dernierDetail = refusDesCachees(inconnus))
+    }
+    if (estCachee(moi, cachees)) {
+      dernierBrut = brut
+      return (dernierDetail = 'conversation cachée : rien n’est écrit')
+    }
   }
-  const empreinte = JSON.stringify(contenu)
-  if (empreinte === dernierEnvoi) return 'page à jour'
-  const data = { ...contenu, majLe: Date.now() }
-  // Un outil absent ou en panne répond par une exception : elle devient un texte, jamais une panne du suivi.
-  // Un appel qui ne répond pas dans le délai devient un refus « sans réponse » : la file d'écriture continue.
-  const appeler = async (appel: Parameters<EngineInterface['tool']['call']>[0]) => {
-    // L'horloge du moteur, pas `setTimeout` : elle suit l'horloge simulée des tests.
-    let minuteur: unknown
-    const muet = new Promise<string>(resoudre => {
-      minuteur = $.clock.after(DELAI_OUTIL_MS, () => resoudre(`sans réponse après ${DELAI_OUTIL_MS / 1000} s`))
+  const { agentType } = (await $.session.info().catch(() => ({}))) as { agentType?: string }
+  const fiche = composerFiche({
+    suivi: etat,
+    agents: equipe,
+    principal: tour,
+    cadre: un,
+    ...(agentType !== undefined && { chef: agentType }),
+    ...(un.estCloud && {
+      cloud: {
+        titre: etat.demande?.but ?? etat.liste?.intro ?? etat.dernierBut ?? 'Session cloud',
+        domaine: await domaineDuCloud($),
+        etat: tour.estActif || equipe.some(estAuTravail) ? ('working' as const) : ('unread' as const),
+      },
+    }),
+    estAllegee: !un.estCloud && moi?.groupe === null,
+  })
+  const empreinte = JSON.stringify(fiche) + (un.estCloud && tour.estActif ? Math.floor(maintenant / MINUTE) : '')
+  if (empreinte !== dernierEnvoi) {
+    const id = (await identifiant($)) ?? ''
+    const { estEcrit, detail } = await ecrire($, adresse, `sessions/${id}`, { ...fiche, majLe: maintenant })
+    if (!estEcrit) {
+      prochainEssai = maintenant + VEILLE_MS
+      return (dernierDetail = detail)
+    }
+    if (dernierEnvoi === '') await $.store.set(`ecrite:${id}`, 1)
+    dernierEnvoi = empreinte
+  }
+  dernierBrut = brut
+
+  return (dernierDetail = 'à jour')
+}
+
+let estVeilleur = false
+let derniereVeille = -Infinity
+let dernierBattement = -Infinity
+let echecs = 0
+let auReposJusqua = -Infinity
+let avant: EtatApplication | undefined
+let jauge: JaugeSemaine | undefined
+let groupesLus = -Infinity
+let jaugeLue = -Infinity
+let creations: Record<string, number> = {}
+
+const lacherLeBail = async ($: EngineInterface) => {
+  if (!estVeilleur) return
+  estVeilleur = false
+  const { value, version } = await $.store.get('veille:bail', { isVersioned: true })
+  if ((value as Bail | undefined)?.par === moi?.id) await $.store.delete('veille:bail', { ifVersion: version })
+}
+
+/** Oublie tout ce que le PC garde d'une conversation dont la fiche est partie. */
+const oublier = async ($: EngineInterface, id: string, prefixes: readonly string[]) => {
+  for (const prefixe of prefixes) await $.store.delete(`${prefixe}:${id}`)
+}
+
+/** Une fois par jour : les fiches des conversations archivées ou supprimées, confirmées une à une par l'application. */
+const faireLeMenage = async ($: EngineInterface, adresse: string, presentes: ReadonlySet<string>, cles: readonly string[], maintenant: number) => {
+  const dernier = await $.store.get('veille:menage')
+  if (typeof dernier === 'number' && maintenant - dernier < MENAGE_MS) return
+  await $.store.set('veille:menage', maintenant)
+  const connues = new Set(cles.flatMap(cle => /^(?:fiche|ecrite|retenue):(local_.+)$/.exec(cle)?.[1] ?? []))
+  for (const id of [...connues].filter(une => !presentes.has(une)).slice(0, 20)) {
+    const { texte: lu, estErreur } = await appeler($, APPLICATION, 'get_session', { session_id: id })
+    const estPartie = estErreur ? /not found|no session|unknown session/i.test(lu) : lireConversation(lu)?.archivee === true
+    if (!estPartie) continue
+    if (cles.includes(`ecrite:${id}`) && !(await effacer($, adresse, `sessions/${id}`)).estEcrit) continue
+    await oublier($, id, ['ecrite', 'retenue', 'fiche'])
+  }
+}
+
+/** Une session élue lit l'application au nom de toutes et écrit `app/etat` : une session arrêtée ne peut pas dire son état. */
+const veiller = async ($: EngineInterface) => {
+  const maintenant = await $.clock.now()
+  const adresse = await adresseDeLaPage($)
+  if (adresse === undefined || (await read($, cadre)).estCloud) return
+  if (maintenant < auReposJusqua || maintenant - derniereVeille < VEILLE_MS) return
+  derniereVeille = maintenant
+  const id = await identifiant($)
+  if (id === undefined) return
+  const { value, version } = await $.store.get('veille:bail', { isVersioned: true })
+  const bail = prendreBail(value as Bail | undefined, id, maintenant)
+  if (bail === undefined || !(await $.store.set('veille:bail', bail, { ifVersion: version })).isSet) {
+    estVeilleur = false
+    return
+  }
+  if (!estVeilleur) {
+    // Il prend la suite d'un autre : il repart de ce qui a été écrit, dates comprises.
+    estVeilleur = true
+    avant = (await $.store.get('veille:etat')) as EtatApplication | undefined
+    creations = ((await $.store.get('veille:creations')) as Record<string, number> | undefined) ?? {}
+  }
+
+  const reponse = await appeler($, APPLICATION, 'list_sessions', { limit: 100 })
+  const liste = reponse.estErreur ? undefined : lireConversations(reponse.texte)
+  // La liste ne contient jamais la session qui la demande.
+  const soi = await seLire($)
+  if (liste === undefined || soi === undefined) {
+    echecs += 1
+    if (echecs >= ECHECS_MAX) {
+      echecs = 0
+      auReposJusqua = maintenant + REPOS_MS
+      await lacherLeBail($)
+    }
+    return
+  }
+  echecs = 0
+  moi = soi
+  if (maintenant - groupesLus >= GROUPES_MS) {
+    groupesLus = maintenant
+    await relireLesGroupes($)
+  }
+  if (maintenant - jaugeLue >= JAUGE_MS) {
+    jaugeLue = maintenant
+    const lue = await appeler($, APPLICATION, 'get_usage', {})
+    jauge = (lue.estErreur ? undefined : lireJaugeSemaine(lue.texte, maintenant)) ?? jauge
+  }
+  const { cachees } = await lesCachees($)
+  if (cachees === undefined) return
+
+  const toutes = [soi, ...liste.filter(une => une.id !== soi.id)]
+  if (soi.creee !== undefined) creations[soi.id] ??= soi.creee
+  const cles = await $.store.keys()
+  const avecPrefixe = (prefixe: string) => cles.filter(cle => cle.startsWith(prefixe)).map(cle => cle.slice(prefixe.length))
+  const composer = () =>
+    composerEtat(toutes, {
+      groupes,
+      cachees,
+      retenues: new Set(avecPrefixe('retenue:')),
+      creations,
+      maintenant,
+      ...(avant !== undefined && { avant }),
+      ...(jauge !== undefined && { jauge }),
     })
-    try {
-      return await Promise.race([
-        (async () => {
-          const reponse = (await $.tool.call(appel)) as { deny?: string; text?: string; result?: unknown }
-
-          return reponse.deny ?? reponse.text ?? (reponse.result === undefined ? '' : String(reponse.result))
-        })(),
-        muet,
-      ])
-    } catch (erreur) {
-      return erreur instanceof Error ? erreur.message : String(erreur)
-    } finally {
-      // Le minuteur s'annule s'il le permet ; sinon il se déclenche plus tard sur une promesse déjà tranchée, sans effet.
-      if (typeof minuteur === 'function') (minuteur as () => void)()
+  let etat = composer()
+  // La liste ne donne pas la date de création : elle se lit une fois par conversation, quelques-unes par passage.
+  const sansDate = etat.sessions.filter(une => une.creee === undefined).slice(0, 4)
+  if (sansDate.length > 0) {
+    for (const une of sansDate) {
+      const lue = await appeler($, APPLICATION, 'get_session', { session_id: une.id })
+      creations[une.id] = (lue.estErreur ? undefined : lireConversation(lue.texte)?.creee) ?? une.depuis
+    }
+    await $.store.set('veille:creations', creations)
+    etat = composer()
+  }
+  const aChange = !memeEtat(avant, etat)
+  if (aChange || maintenant - dernierBattement >= MINUTE) {
+    const { estEcrit } = await ecrire($, adresse, 'app/etat', etat)
+    if (estEcrit) {
+      dernierBattement = maintenant
+      avant = etat
+      if (aChange) await $.store.set('veille:etat', etat)
     }
   }
-  type Essai = { version?: string; texte: string }
-  // L'outil Artifact du harnais : sans version connue, on en tente une, le refus nomme la courante.
-  const parArtifact = async (): Promise<Essai> => {
-    const ecrire = (version: number | undefined) =>
-      appeler({
-        tool: 'ArtifactData',
-        action: 'set',
-        url: cible.url,
-        collection: 'suivi',
-        doc_id: 'etat',
-        data,
-        ...(version !== undefined && { if_version: version }),
-      })
-    let texte = await ecrire(cible.version ?? 1)
-    if (!/committed/.test(texte)) {
-      const actuelle = /now at version (\d+)/.exec(texte)?.[1]
-      texte = await ecrire(actuelle === undefined ? undefined : Number(actuelle))
-    }
-
-    return { texte, version: /committed/.test(texte) ? (/now at version (\d+)/.exec(texte)?.[1] ?? '') : undefined }
+  for (const une of fichesAEffacer(toutes, cachees, avecPrefixe('ecrite:'))) {
+    if ((await effacer($, adresse, `sessions/${une}`)).estEcrit) await oublier($, une, ['ecrite'])
   }
-  // Le serveur MCP claude-artifacts (sessions sans l'outil Artifact) : `db_write` prend le `slug`
-  // (l'identifiant qui termine l'adresse, jamais l'adresse entière) et rend
-  // `{"results":[{"version":N}]}`. Un document existant exige `ifVersion` : sans version connue, ou
-  // périmée, on relit la courante par `db_get` (même serveur), puis on réécrit avec elle.
-  const parMcp = async (): Promise<Essai> => {
-    const slug = slugDe(cible.url ?? '')
-    const ecrire = (ifVersion: number | undefined) =>
-      appeler({
-        tool: outilMcp,
-        slug,
-        ops: [{ op: 'set', path: 'suivi/etat', data, ...(ifVersion !== undefined && { ifVersion }) }],
-      })
-    const ecrite = (texte: string) => /"results"\s*:\s*\[\s*\{\s*"version"\s*:\s*(\d+)/.exec(texte)?.[1]
-    let texte = await ecrire(cible.version)
-    if (ecrite(texte) !== undefined || /sans réponse après/.test(texte)) return { texte, version: ecrite(texte) }
-    // La version courante : celle du refus s'il la porte, sinon celle que `db_get` rend.
-    let actuelle = versionDans(texte)
-    let lecture = ''
-    if (actuelle === undefined || actuelle === cible.version) {
-      lecture = await appeler({ tool: outilMcp.replace(/__db_write$/, '__db_get') as OutilMcp, slug, path: 'suivi/etat' })
-      actuelle = versionDans(lecture)
-    }
-    const premier = texte
-    texte = await ecrire(actuelle)
-    if (ecrite(texte) !== undefined) return { texte, version: ecrite(texte) }
-
-    // Les trois réponses, pour qu'un échec se comprenne sans rejouer l'appel.
-    return {
-      texte: `${premier} ; db_get : ${lecture || '(non appelé)'} ; nouvel essai (ifVersion ${actuelle ?? 'absent'}) : ${texte}`,
-    }
-  }
-  // Les voies que la session offre ; celle qui a marché la dernière fois d'abord.
-  const offertes = voiesOffertes(await nomsDesOutils($))
-  const outilMcp = offertes.mcp ?? OUTIL_MCP_ECRIRE
-  const voies = (voie === 'mcp' ? (['mcp', 'artifact'] as const) : (['artifact', 'mcp'] as const)).filter(une =>
-    une === 'mcp' ? offertes.mcp !== undefined : offertes.artifact,
-  )
-  // Chaque refus est gardé à part et coupé à part : le long refus de l'une ne cache plus celui de l'autre.
-  const refus: string[] = []
-  let version: string | undefined
-  let ecrite = false
-  for (const une of voies) {
-    const essai = await (une === 'mcp' ? parMcp() : parArtifact())
-    if (essai.version !== undefined) {
-      voie = une
-      version = essai.version === '' ? undefined : essai.version
-      ecrite = true
-      break
-    }
-    // Le refus entier : le couper cachait la cause (session du 2026-12-20).
-    refus.push(`${une === 'mcp' ? outilMcp : 'ArtifactData'} : ${essai.texte.replace(/\s+/g, ' ').trim() || 'aucune réponse'}`)
-  }
-  if (!ecrite) return `page NON mise à jour : ${refus.join(' | ')}`
-  await update($, page, une => ({ ...une, ...(version !== undefined && { version: Number(version) }) }))
-  dernierEnvoi = empreinte
-
-  return 'page à jour'
+  await faireLeMenage($, adresse, new Set(toutes.map(une => une.id)), cles, maintenant)
 }
 
-/** Relève ce qui a bougé et l'écrit : appelé au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */
+/** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */
 const mettreAJour = async ($: EngineInterface) => {
+  await restaurer($)
   await releverLesAgents($)
-  await pousser($)
   await sauver($)
+
+  return await ecrireMaFiche($)
 }
 
-const demandeDeSuppression = (adresse: string) =>
-  `[suivi-demande] Suivi clos. Supprime la page de suivi ${adresse} (${SUPPRIMER} ; le propriétaire confirme dans l'application) et préviens-le en une phrase.`
+const signal = (dit: string, depuis: number, origine: Signal['origine']): Signal => ({ texte: dit, depuis, origine })
 
-/**
- * Clôt le suivi : plus de demande, page marquée terminée puis
- * détachée. La page reste à supprimer par la session : `direct` rend la
- * demande de suppression à qui peut la lui dire tout de suite (le résultat
- * d'un outil, d'une commande) ; sinon elle attend `annoncer`.
- */
-const cloturer = async ($: EngineInterface, motif: string, direct = false): Promise<string | undefined> => {
+const sansSignaux = ({ attente: _a, blocage: _b, ...reste }: Suivi): Suivi => reste
+
+/** Clôt la demande déclarée. La conversation, elle, reste à lire tant que l'application le dit. */
+const cloturer = async ($: EngineInterface, motif: string) => {
   const { demande } = await read($, suivi)
-  if (demande === null) return undefined
-  const cible = await read($, page)
-  await update($, suivi, () => ({ demande: null }))
-  $.ui.toast(`Suivi clos : ${motif}.`)
-  await pousser($, { but: demande.but, motif, le: await $.clock.now() })
-  const adresse = cible.url
-  await update($, page, () => (adresse === undefined || direct ? {} : { aSupprimer: adresse }))
-  await sauver($)
-
-  return adresse === undefined ? undefined : demandeDeSuppression(adresse)
-}
-
-/** Ce que le mod doit encore demander à la session, hors de tout hook qui retient un tour. */
-const aDemander: string[] = []
-
-/**
- * Remet à la session ce qui l'attend : la page d'un suivi clos à supprimer,
- * une page à publier. Appelé à la fin d'un tour et au battement, jamais depuis
- * un hook `tool.call`, `turn.start` ou `command.run` : la demande attendrait
- * le tour que ce hook retient.
- */
-const annoncer = async ($: EngineInterface) => {
-  const { aSupprimer } = await read($, page)
-  if (aSupprimer !== undefined) {
-    await update($, page, () => ({}))
-    await sauver($)
-    aDemander.push(demandeDeSuppression(aSupprimer))
-  }
-  for (let text = aDemander.shift(); text !== undefined; text = aDemander.shift()) {
-    await $.prompt.submit({ text })
-  }
+  if (demande === null) return
+  await update($, suivi, etat => ({ ...sansSignaux(etat), demande: null, dernierBut: demande.but }))
+  $.ui.toast(`Demande close : ${motif}.`)
+  await mettreAJour($)
 }
 
 const entrerEnInstallation = async ($: EngineInterface, site: Installation) => {
@@ -765,89 +550,184 @@ const guetterLInstallation = async ($: EngineInterface) => {
   }
 }
 
-export const register: Register = on => {
+const etatDuSuivi = async ($: EngineInterface) => {
+  const adresse = await adresseDeLaPage($)
+  if (adresse === undefined) return 'Aucune page réglée : donne son adresse au réglage `page` du plugin.'
+  const bail = (await $.store.get('veille:bail')) as Bail | undefined
+  const { cachees, inconnus } = (await read($, cadre)).estCloud ? { cachees: undefined, inconnus: [] } : await lesCachees($)
+
+  return [
+    `Page : ${adresse}`,
+    `Cette conversation : ${await mettreAJour($)}.`,
+    `Lecture de l’application : ${bail === undefined || bail.jusqua < (await $.clock.now()) ? 'personne en ce moment' : bail.par === (await identifiant($)) ? 'cette conversation' : 'une autre conversation'}.`,
+    cachees === undefined
+      ? `Cachées : ${refusDesCachees(inconnus)}.`
+      : `Cachées : ${cachees.groupes.length} groupe(s), ${cachees.conversations.length} conversation(s).`,
+  ].join('\n')
+}
+
+/** `/suivi cacher`, `cacher groupe`, `montrer` : ce que le propriétaire garde sur son PC. */
+const reglerLesCachees = async ($: EngineInterface, ordre: string): Promise<string> => {
+  moi = (await seLire($)) ?? moi
+  if (moi === undefined) return 'L’application ne répond pas : rien n’a changé.'
+  const { id, groupe } = moi
+  const gardees = { groupes: [], conversations: [], ...((await $.store.get('cachees')) as Partial<Cachees> | undefined) } as Cachees
+  const sans = (liste: readonly string[], un: string | undefined) => liste.filter(autre => autre !== un)
+  dernierBrut = ''
+  derniereVeille = -Infinity
+  if (ordre === 'montrer') {
+    await $.store.set('cachees', { groupes: sans(gardees.groupes, groupe?.id), conversations: sans(gardees.conversations, id) })
+    const { cachees } = await lesCachees($)
+
+    return cachees !== undefined && estCachee(moi, cachees)
+      ? 'Toujours cachée : le réglage `caches` du plugin la nomme, elle ou son groupe.'
+      : 'Cette conversation s’affiche de nouveau dans la page.'
+  }
+  if (ordre === 'cacher groupe') {
+    if (groupe == null) return 'Cette conversation n’est dans aucun groupe : `/suivi cacher` la cache seule.'
+    await $.store.set('cachees', { ...gardees, groupes: [...sans(gardees.groupes, groupe.id), groupe.id] })
+  } else {
+    await $.store.set('cachees', { ...gardees, conversations: [...sans(gardees.conversations, id), id] })
+  }
+  const adresse = await adresseDeLaPage($)
+  if (adresse !== undefined && (await effacer($, adresse, `sessions/${id}`)).estEcrit) await oublier($, id, ['ecrite'])
+  dernierEnvoi = ''
+
+  return ordre === 'cacher groupe' ? 'Tout ce groupe est caché de la page.' : 'Cette conversation est cachée de la page.'
+}
+
+/** Un travail programmé : une date ISO avec son fuseau, sinon elle serait lue à l'heure de la machine. */
+const lireReprise = (valeur: unknown) => {
+  const brute = texte(valeur)
+  const lue = brute !== undefined && /T.*(Z|[+-]\d\d:?\d\d)$/.test(brute) ? Date.parse(brute) : NaN
+
+  return Number.isFinite(lue) ? lue : undefined
+}
+
+export const register: Register = (on, options) => {
+  reglages = (options ?? {}) as typeof reglages
+
   on('session.start', async ($, e, next) => {
+    await etablirLeCadre($)
     await restaurer($)
     const un = await etablirLeCadre($, [(await read($, suivi)).demande?.depot])
     await $.tool.register({
       name: 'suivre',
       description:
-        'Tient le suivi de la demande du propriétaire (page publiée). À appeler au début de chaque demande qui change des fichiers (`nouvelle`, `but`, `sous_taches`), puis à chaque changement : sous-tâches et durées estimées, reste à faire, phase, attente du propriétaire. Seuls les champs donnés changent.',
+        'Tient le plan d’une demande longue du propriétaire dans sa page de suivi. À appeler au début (`nouvelle`, `but`, `sous_taches`), puis à chaque changement : sous-tâches et durées estimées, attente, blocage, reprise. Seuls les champs donnés changent.',
       inputSchema: schema(un),
       isDeferred: false,
     })
     await $.command.register({
       name: 'suivi',
-      description: 'Donner la page de suivi de la demande ; `/suivi clore` le clôt',
-      argumentHint: '[clore]',
+      description: 'Donner la page de suivi ; `cacher`, `cacher groupe` ou `montrer` cette conversation ; `clore` la demande',
+      argumentHint: '[cacher | cacher groupe | montrer | clore]',
     })
-    // Le suivi n'est plus que la page : un panneau texte resté d'une version précédente se referme.
-    void $.ui.close({ id: ANCIEN_PANNEAU }).catch(() => undefined)
 
     let battement = 0
-    $.clock.every(5000, () => {
+    let estOccupe = false
+    $.clock.every(BATTEMENT_MS, () => {
+      // Un passage lent (application muette) n'est pas doublé par le suivant.
+      if (estOccupe) return
+      estOccupe = true
       battement += 1
       void (async () => {
         await releverLesCompteurs($)
         await releverLaJauge($)
         await mettreAJour($)
+        await veiller($)
         if (battement % 12 === 0) await guetterLInstallation($)
-        // Hors d'un tour seulement : pendant un tour, c'est `turn.complete` qui annonce.
-        if (!(await read($, principal)).estActif) await annoncer($)
-      })().catch(() => undefined)
+      })()
+        .catch(() => undefined)
+        .finally(() => {
+          estOccupe = false
+        })
     })
 
     return next(e)
   })
 
-  on('command.run', { command: 'suivi' }, async ($, e) => {
-    // Ce que la commande laisse à demander part juste après elle, tant que la session est éveillée.
-    $.clock.after(300, () => void annoncer($).catch(() => undefined))
-    if (e.args.trim().toLowerCase() === 'clore') {
-      if ((await read($, suivi)).demande === null) {
-        // Une page reliée sans demande : clore, c'est la faire supprimer.
-        const reste = (await read($, page)).url
-        if (reste === undefined) return { text: 'Aucune demande suivie : rien à clore.' }
-        await update($, page, () => ({ aSupprimer: reste }))
-        await sauver($)
-
-        return { text: 'Aucune demande suivie. La session supprime la page de suivi : confirmez dans l’application.' }
-      }
-      // La sortie d'une commande ne lance pas de tour : la suppression de la page est demandée au battement suivant.
-      const suite = await cloturer($, 'à votre demande')
-
-      return { text: suite === undefined ? 'Suivi clos.' : 'Suivi clos. La session supprime sa page : confirmez dans l’application.' }
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') {
+      // L'identifiant de l'application reste le même : la fiche se vide, elle ne change pas de nom.
+      await update($, suivi, () => ({ demande: null }))
+      await update($, agents, () => [])
+      await update($, principal, () => ({ estActif: false }))
+      await mettreAJour($).catch(() => undefined)
+    } else {
+      await lacherLeBail($).catch(() => undefined)
     }
-    const adresse = (await read($, page)).url
-    if (adresse !== undefined) return { text: `Le suivi est sur la page ${adresse}` }
-    aDemander.push(
-      `[suivi-demande] Le propriétaire demande à voir le suivi et aucune page n'est reliée. Lis puis publie telle quelle ${$.plugin.root}/page/suivi-demande.html (${PUBLIER}), donne son adresse à l'outil ${OUTIL} dans \`page\`, puis donne-lui le lien en une phrase.`,
-    )
 
-    return { text: 'La page de suivi est en cours de publication.' }
+    return next(e)
+  })
+
+  on('command.run', { command: 'suivi' }, async ($, e) => {
+    const ordre = e.args.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (ordre === 'clore') {
+      if ((await read($, suivi)).demande === null) return { text: 'Aucune demande déclarée : rien à clore.' }
+      await cloturer($, 'à ta demande')
+
+      return { text: 'Demande close.' }
+    }
+    if (ordre === 'cacher' || ordre === 'cacher groupe' || ordre === 'montrer') return { text: await reglerLesCachees($, ordre) }
+
+    return { text: await etatDuSuivi($) }
   })
 
   on('prompt.compose', async ($, e, next) => {
     const compose = await next(e)
     // La consigne ne va qu'à qui a l'outil : la session principale, pas ses agents.
     if (!e.tools.some(nom => nom.endsWith('__suivre'))) return compose
-    const text = consigne(await read($, cadre), $.plugin.root)
 
-    return { ...compose, sections: [...compose.sections, { id: MOD, text, scope: 'session' }] }
+    return { ...compose, sections: [...compose.sections, { id: MOD, text: consigne(await read($, cadre)), scope: 'session' }] }
+  })
+
+  // Un vrai message du propriétaire répond à ce qui l'attendait ; un réveil automatique, non.
+  on('prompt.submit', async ($, e, next) => {
+    const remis = await next(e)
+    if (estDuProprietaire(e) && e.command?.name !== 'suivi') {
+      await update($, suivi, etat => {
+        const { liste, ...reste } = sansSignaux(etat)
+
+        return estInachevee(liste) && liste !== undefined ? { ...reste, liste } : reste
+      })
+    }
+
+    return remis
   })
 
   // Seule la session principale tient le suivi : l'appel d'un agent est refusé.
-  // (Le moteur 2.1.326 n'a pas d'événement pour cacher un outil à un seul agent :
-  // `tool.list` règle l'outillage de toute la session.)
   on('tool.call', { tool: OUTIL }, ($, e, next) =>
     e.agentId !== undefined ? { deny: 'Seule la session principale tient le suivi de la demande.' } : next(e),
   )
 
+  on('tool.call', { tool: PLAN }, async ($, e, next) => {
+    const rendu = await next(e)
+    if (e.agentId !== undefined || rendu.deny !== undefined || rendu.isError === true) return rendu
+    const entree = e as unknown as Record<string, unknown>
+    const maintenant = await $.clock.now()
+    const { debutTour = maintenant } = await read($, principal)
+    await update($, suivi, etat => {
+      const liste = lireListe(etat.liste, entree, maintenant)
+      if (liste === undefined || !aAvance(etat.liste, liste)) return etat
+      const estOubliee = Array.isArray(entree.items) && maintenant - (etat.declareLe ?? 0) > OUBLI_MS
+      // Une attente d'un tour précédent est réglée si le travail avance de nouveau.
+      const base = (etat.attente?.depuis ?? 0) < debutTour && (etat.blocage?.depuis ?? 0) < debutTour ? sansSignaux(etat) : etat
+
+      return { ...base, liste, ...(estOubliee && { demande: null }) }
+    })
+
+    return rendu
+  })
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       const debutTour = await $.clock.now()
-      await update($, principal, etat => ({ ...etat, estActif: true, debutTour }))
-      await modifier($, demande => ({ ...demande, tours: demande.tours + 1 }))
+      await update($, principal, () => ({ estActif: true, debutTour }))
+      await update($, suivi, ({ coupure: _finie, ...etat }) => ({
+        ...etat,
+        demande: etat.demande === null ? null : { ...etat.demande, tours: etat.demande.tours + 1 },
+      }))
       await guetterLInstallation($).catch(() => undefined)
     }
     void mettreAJour($).catch(() => undefined)
@@ -857,32 +737,55 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await update($, principal, etat => ({ attendReponse: etat.attendReponse, estActif: false }))
-      await modifier($, demande => ({ ...demande, travailMs: demande.travailMs + e.durationMs }))
+      const maintenant = await $.clock.now()
+      await update($, principal, () => ({ estActif: false }))
+      await releverLesAgents($).catch(() => undefined)
+      const { question, besoin, blocage } = e.reason === 'answer' ? lireFin(e.answer) : {}
+      const attendu = question ?? besoin
+      const estAuRepos = e.reason === 'answer' && !(await read($, agents)).some(estAuTravail)
+      await update($, suivi, etat => {
+        // Une question d'un tour précédent, encore sans réponse, retient aussi la dernière étape.
+        const estRetenue = [attendu, blocage, etat.attente, etat.blocage].some(un => un !== undefined)
+        const liste = finirListe(etat.liste, !estAuRepos || estRetenue, maintenant)
+
+        return {
+          ...etat,
+          demande: etat.demande === null ? null : { ...etat.demande, travailMs: etat.demande.travailMs + e.durationMs },
+          ...(liste !== undefined && { liste }),
+          ...(attendu !== undefined && { attente: signal(attendu, maintenant, question === undefined ? 'statut' : 'question') }),
+          ...(blocage !== undefined && { blocage: signal(blocage, maintenant, 'statut') }),
+          ...((e.reason === 'error' || e.reason === 'refusal') && { coupure: { raison: e.reason, depuis: maintenant } }),
+        }
+      })
       // Dernière écriture avant que la session s'endorme : elle est attendue.
       await mettreAJour($).catch(() => undefined)
     } else {
       void releverLesAgents($).catch(() => undefined)
     }
-    const fini = await next(e)
-    if (e.agentId === undefined) await annoncer($).catch(() => undefined)
 
-    return fini
+    return next(e)
   })
 
   on('agent.spawn', async ($, e, next) => {
     const lance = await next(e)
-    void releverLesAgents($).catch(() => undefined)
+    void mettreAJour($).catch(() => undefined)
 
     return lance
   })
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    await update($, principal, etat => ({ ...etat, attendReponse: true }))
+    const posee = texte((e as unknown as { questions?: { question?: unknown }[] }).questions?.[0]?.question)
+    const attente = signal(posee ?? 'Une question dans la conversation.', await $.clock.now(), 'question')
+    await update($, suivi, etat => ({ ...etat, attente }))
+    void mettreAJour($).catch(() => undefined)
     try {
       return await next(e)
     } finally {
-      await update($, principal, etat => ({ ...etat, attendReponse: false }))
+      await update($, suivi, etat => {
+        const { attente: actuelle, ...reste } = etat
+
+        return actuelle?.depuis === attente.depuis ? reste : etat
+      })
     }
   })
 
@@ -921,28 +824,20 @@ export const register: Register = on => {
 
   on('tool.run', { tool: OUTIL }, async ($, e) => {
     const maintenant = await $.clock.now()
-    const avant = (await read($, suivi)).demande
+    const connu = await read($, suivi)
+    const ancienne = connu.demande
     const estCloud = (await read($, cadre)).estCloud
-    const depot = estCloud ? (texte(e.depot) ?? (e.nouvelle === true ? undefined : avant?.depot)) : undefined
+    const depot = estCloud ? (texte(e.depot) ?? (e.nouvelle === true ? undefined : ancienne?.depot)) : undefined
     // Les réglages suivent le dépôt de la demande : relus quand il est donné, et à chaque nouvelle demande.
     const un =
       texte(e.depot) !== undefined || e.nouvelle === true ? await etablirLeCadre($, [depot]) : await read($, cadre)
     const butDonne = texte(e.but)
     // `nouvelle` avec le même but rétablit le suivi : ni le début ni le temps mesuré ne repartent de zéro.
-    const base = e.nouvelle === true && butDonne !== undefined && butDonne !== avant?.but ? null : avant
+    const base = e.nouvelle === true && butDonne !== undefined && butDonne !== ancienne?.but ? null : ancienne
     const but = butDonne ?? base?.but
-    if (but === undefined) {
-      // Relier une page sans demande : elle affiche les agents, et attend la prochaine demande.
-      const seule = texte(e.page)
-      if (seule === undefined) return { deny: 'Donne `but` : aucune demande n’est suivie pour l’instant.' }
-      await update($, page, () => ({ url: seule }))
-      const envoi = await pousser($)
-      await sauver($)
+    if (but === undefined) return { deny: 'Donne `but` : aucune demande n’est suivie pour l’instant.' }
 
-      return { result: `Page reliée, aucune demande suivie pour l’instant ; ${envoi}.` }
-    }
-
-    const lues = garderLesLectures(sousTaches(e.sous_taches), avant?.sousTaches)
+    const lues = garderLesLectures(sousTaches(e.sous_taches), ancienne?.sousTaches)
     const liste = lues === undefined ? undefined : mesurerLesTemps(lues, base?.sousTaches ?? [], maintenant)
     const jaugeDonnee = nombre(e.jauge_hebdo) !== undefined && Number(e.jauge_hebdo) <= 100 ? Number(e.jauge_hebdo) : undefined
     const resteMinutes = nombre(e.reste_minutes)
@@ -950,10 +845,10 @@ export const register: Register = on => {
       e.phase === 'terminee' ? ('terminee' as const) : etapesDe(un).find(([cle]) => cle === e.phase)?.[0]
     const branche = un.estCloud ? texte(e.branche) : undefined
     const pr = un.estCloud ? nombre(e.pr) : undefined
-    const ci = un.estCloud ? (['en_cours', 'verte', 'rouge'] as const).find(connu => connu === e.ci) : undefined
+    const ci = un.estCloud ? (['en_cours', 'verte', 'rouge'] as const).find(une => une === e.ci) : undefined
     const versionCible =
       un.installation === undefined ? undefined : /^[vV]?(\d+(?:\.\d+)+)$/.exec(texte(e.version_cible) ?? '')?.[1]
-    const depart: Demande = base ?? {
+    const { reprise: prevue, ...depart }: Demande = base ?? {
       but,
       debut: maintenant,
       travailMs: 0,
@@ -961,12 +856,9 @@ export const register: Register = on => {
       sousTaches: [],
       phase: 'analyse',
     }
-    const adresse = texte(e.page)
-    if (adresse !== undefined) await update($, page, () => ({ url: adresse }))
-    const { attente: _levee, ...sansAttente } = depart
-    const attente = typeof e.attente === 'string' ? texte(e.attente) : depart.attente
+    const reprise = typeof e.reprise === 'string' ? lireReprise(e.reprise) : prevue
     const demande: Demande = {
-      ...sansAttente,
+      ...depart,
       but,
       ...(liste !== undefined && { sousTaches: liste }),
       ...(resteMinutes !== undefined && { resteMinutes }),
@@ -976,37 +868,51 @@ export const register: Register = on => {
       ...(pr !== undefined && { pr }),
       ...(versionCible !== undefined && { versionCible }),
       ...(ci !== undefined && { ci }),
-      ...(attente !== undefined && { attente }),
+      ...(reprise !== undefined && { reprise }),
       ...(jaugeDonnee !== undefined && { jauge: noterJauge(depart.jauge, jaugeDonnee, maintenant) }),
     }
+    /** Un signal donné remplace l'ancien, une chaîne vide le lève, un champ absent n'y touche pas. */
+    const donne = (valeur: unknown, tenu: Signal | undefined) => {
+      if (typeof valeur !== 'string') return tenu
+      const dit = texte(valeur)
 
-    if (demande.phase === 'terminee') {
-      await update($, suivi, () => ({ demande }))
-      const suite = await cloturer($, 'demande terminée', true)
-
-      return { result: suite ?? 'Suivi clos.' }
+      return dit === undefined ? undefined : dit === tenu?.texte ? tenu : signal(dit, maintenant, 'declaree')
     }
-    await update($, suivi, () => ({ demande }))
+    const attente = donne(e.attente, connu.attente)
+    const blocage = donne(e.blocage, connu.blocage)
+    await update($, suivi, etat => ({
+      ...sansSignaux(etat),
+      demande,
+      declareLe: maintenant,
+      ...(attente !== undefined && { attente }),
+      ...(blocage !== undefined && { blocage }),
+    }))
+    if (demande.phase === 'terminee') {
+      await cloturer($, 'terminée')
+
+      return { result: 'Demande close.' }
+    }
     // Un compteur nouveau est lu tout de suite ; les autres gardent leur rythme d'une lecture par minute.
     await releverLesCompteurs($).catch(() => undefined)
     // Une nouvelle demande relève la jauge tout de suite : c'est son point de départ.
     if (base === null) derniereLecture.delete(GARDIEN)
     await releverLaJauge($).catch(() => undefined)
-    if (un.installation !== undefined && demande.phase === 'installation' && avant?.phase !== 'installation') {
+    if (un.installation !== undefined && demande.phase === 'installation' && ancienne?.phase !== 'installation') {
       await entrerEnInstallation($, un.installation)
     }
-    // Le suivi ne s'affiche que dans la page : sans page reliée, la session la publie (voir la consigne).
-    const envoi = await pousser($)
-    await sauver($)
-
+    const envoi = await mettreAJour($)
     const faites = demande.sousTaches.filter(une => une.etat === 'faite').length
-    const manque =
-      demande.phase === 'installation' && demande.versionCible === undefined
-        ? ' Donne `version_cible` pour que l’installation soit constatée.'
-        : ''
+    const manque = [
+      ...(demande.phase === 'installation' && demande.versionCible === undefined
+        ? ['Donne `version_cible` pour que l’installation soit constatée.']
+        : []),
+      ...(texte(e.reprise) !== undefined && reprise === undefined
+        ? ['`reprise` ignorée : donne une date ISO 8601 avec son fuseau.']
+        : []),
+    ]
 
     return {
-      result: `Suivi à jour : ${faites}/${demande.sousTaches.length} sous-tâches faites, phase ${demande.phase} ; ${envoi}.${manque}`,
+      result: [`Suivi à jour : ${faites}/${demande.sousTaches.length} sous-tâches faites, phase ${demande.phase} ; page : ${envoi}.`, ...manque].join(' '),
     }
   })
 }

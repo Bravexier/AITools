@@ -1,15 +1,10 @@
 import type { Bail, Cachees, Conversation, EtatApp, EtatApplication, Groupe, JaugeSemaine, Ligne } from '../types'
 
+import { couper, texte } from './outils'
+
 /** Le bail du veilleur dure 30 s ; celui qui le tient le prolonge à chaque passage. */
 export const BAIL_MS = 30_000
-/** Au-delà, un titre est coupé. */
-export const LONGUEUR_MAX = 300
-
 const ETATS_APP: readonly EtatApp[] = ['needs_input', 'failed', 'working', 'unread', 'idle']
-
-const texte = (valeur: unknown) => (typeof valeur === 'string' && valeur.trim() !== '' ? valeur.trim() : undefined)
-
-export const couper = (valeur: string, max = LONGUEUR_MAX) => (valeur.length > max ? `${valeur.slice(0, max - 1)}…` : valeur)
 
 /** Le bail à écrire si cette session peut être le veilleur ; rien si une autre le tient encore. */
 export const prendreBail = (bail: Bail | undefined, moi: string, maintenant: number): Bail | undefined =>
@@ -87,18 +82,19 @@ const memeNom = (a: string, b: string) => a.localeCompare(b, undefined, { sensit
 /**
  * Ce qui ne sort jamais du PC : le réglage `caches` (noms de groupes, ou
  * identifiants `cg-…` et `local_…`, séparés par des virgules) et ce que la
- * commande `/suivi cacher` a gardé. Rien si le réglage n'a jamais été donné,
- * ou s'il nomme un groupe inconnu : dans le doute, on n'écrit pas.
+ * commande `/suivi cacher` a gardé. Rien si le réglage est vide, ou s'il nomme
+ * un groupe inconnu : dans le doute, on n'écrit pas. Le moteur rend un texte
+ * vide pour un réglage jamais donné, d'où le mot « aucun ».
  */
 export const lireCaches = (
   reglage: unknown,
   gardees: Partial<Cachees> | undefined,
   groupes: readonly Groupe[],
 ): { cachees?: Cachees; inconnus: string[] } => {
-  if (typeof reglage !== 'string') return { inconnus: [] }
+  if (texte(reglage) === undefined) return { inconnus: [] }
   const cachees: Cachees = { groupes: [...(gardees?.groupes ?? [])], conversations: [...(gardees?.conversations ?? [])] }
   const inconnus: string[] = []
-  for (const mot of reglage.split(',').map(un => un.trim()).filter(un => un !== '')) {
+  for (const mot of String(reglage).split(',').map(un => un.trim()).filter(un => un !== '' && !memeNom(un, 'aucun'))) {
     if (mot.startsWith('local_')) cachees.conversations.push(mot)
     else if (mot.startsWith('cg-')) cachees.groupes.push(mot)
     else {

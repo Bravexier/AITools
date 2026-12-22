@@ -77,8 +77,8 @@ export type Demande = {
   branche?: string
   pr?: number
   ci?: 'en_cours' | 'verte' | 'rouge'
-  /** Ce qui est attendu du propriétaire. */
-  attente?: string
+  /** Heure prévue d'un travail programmé, en millisecondes. */
+  reprise?: number
   /** Version attendue sur le site d'installation : la demande est installée quand il la sert. */
   versionCible?: string
   versionSite?: string
@@ -100,7 +100,27 @@ export type Jauge = {
   t: number
 }
 
-export type Suivi = { demande: Demande | null }
+/** Une étape de la liste que l'application demande à chaque session ; début et fin mesurés par le mod. */
+export type Etape = { titre: string; etat: 'faite' | 'en_cours' | 'programmee'; debut?: number; fin?: number }
+
+export type Liste = { intro?: string; depuis: number; etapes: Etape[] }
+
+/** Une attente ou un obstacle, et d'où on le tient. */
+export type Signal = { texte: string; depuis: number; origine: 'declaree' | 'question' | 'statut' }
+
+export type Suivi = {
+  /** La demande déclarée par l'outil `suivre`. */
+  demande: Demande | null
+  /** Dernier appel de `suivre` : une demande oubliée cède la place à une liste plus récente. */
+  declareLe?: number
+  /** Le but de la dernière demande close, pour nommer une session cloud. */
+  dernierBut?: string
+  liste?: Liste
+  attente?: Signal
+  blocage?: Signal
+  /** Le dernier tour s'est arrêté net. */
+  coupure?: { raison: 'error' | 'refusal'; depuis: number }
+}
 
 export type Agent = {
   id: string
@@ -109,15 +129,11 @@ export type Agent = {
   statut: string
   parentId?: string
   debut: number
+  /** Fin constatée par le mod. */
+  fin?: number
 }
 
-export type Principal = { estActif: boolean; attendReponse: boolean; debutTour?: number }
-
-/**
- * La page publiée qui affiche le suivi, et la version de son document.
- * `aSupprimer` : la page d'un suivi clos, que la session doit encore supprimer.
- */
-export type Page = { url?: string; version?: number; aSupprimer?: string }
+export type Principal = { estActif: boolean; debutTour?: number }
 
 /** Le site où une demande fusionnée s'installe, réglé par le dépôt dans `.claude/suivi-demande.json`. */
 export type Installation = {
@@ -189,13 +205,36 @@ export type EtatApplication = {
   jauge?: JaugeSemaine
 }
 
+/** Le document `sessions/<id>`, écrit par la session elle-même. */
+export type Fiche = {
+  forme: 2
+  source: 'app' | 'cloud'
+  chef?: string
+  principal: Principal
+  demande?: Demande
+  liste?: Liste
+  attente?: Signal
+  blocage?: Signal
+  coupure?: { raison: 'error' | 'refusal'; depuis: number }
+  agents: Agent[]
+  /** Agents de la demande qui ne tiennent pas dans la fiche. */
+  anciens: number
+  github?: boolean
+  etapes?: { cle: string; nom: string }[]
+  installation?: string
+  /** Cloud seulement : le veilleur ne voit pas ces sessions. */
+  titre?: string
+  domaine?: string
+  etat?: 'working' | 'unread'
+  majLe: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'suivi-demande': {
       suivi: Shaped<Suivi>
       agents: Shaped<Agent[]>
       principal: Shaped<Principal>
-      page: Shaped<Page>
       cadre: Shaped<Cadre>
     }
   }
