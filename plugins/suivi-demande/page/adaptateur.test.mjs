@@ -186,9 +186,10 @@ test('rejoindre une conversation : jamais un lien que l’endroit refuse', () =>
   }
   // Ailleurs, le PC des conversations n'est pas forcément celui qu'on a devant soi.
   assert.equal(ouvertureDe(t, { agent: navigateur, tactile: false, parLePc: true }).genre, 'directe')
-  assert.equal(ouvertureDe(t, { agent: 'Claude/19.1.0', tactile: true, parLePc: true }).genre, 'telephone')
   assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false }), { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + id })
-  assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: true }), { genre: 'telephone' })
   assert.deepEqual(ouvertureDe({ lien: null }, { agent: navigateur, tactile: false }), { genre: 'cloud' })
+  // Sur un téléphone, dans l'application comme dans Chrome : la liste des conversations, et jamais une demande au PC, dont l'écran changerait tout seul.
+  const android = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/156.0.0.0 Mobile Safari/537.36'
+  for (const agent of [android, android + ' Claude/1.261109.19']) for (const parLePc of [true, false]) for (const x of [t, { lien: null }]) assert.deepEqual(ouvertureDe(x, { agent, tactile: true, parLePc }), { genre: 'telephone', href: 'claude://code' }, 'les sessions cloud sont dans la même liste')
   for (const faux of ['local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), { genre: 'aucune' })
 })

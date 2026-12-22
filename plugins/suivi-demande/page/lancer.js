@@ -1,6 +1,8 @@
 /* ---------- Démarrage : la base, puis tout ce qui se redessine quand elle change ---------- */
 {
   let app = null, fiches = {}, recu = { app:false, fiches:false }, prevu = 0;
+  // Claude n'annonce les données d'une page que sur le web et l'ordinateur : l'application du téléphone peut ne pas les donner.
+  const siCaDure = tactile && /\bClaude\//.test(navigator.userAgent) ? 'Si ça dure, ouvre cette page dans le navigateur du téléphone : l’application Claude n’a peut-être pas accès à ses données.' : 'Si ça dure, recharge la page.';
 
   /** Ce que la page dit quand elle n'a rien à dessiner : chargement, panne, ou rien en cours. */
   const annoncer = (titre, suite, etat = 'repos') => {
@@ -42,7 +44,7 @@
 
   const panne = () => {
     if (recu.app) return void setTimeout(brancher, 15e3);   // on garde à l'écran les dernières nouvelles
-    annoncer('La base de cette page ne répond pas', 'Nouvel essai dans 15 secondes. Si ça dure, recharge la page.', 'bloque'); setTimeout(brancher, 15e3);
+    annoncer('La base de cette page ne répond pas', 'Nouvel essai dans 15 secondes. ' + siCaDure, 'bloque'); setTimeout(brancher, 15e3);
   };
   async function brancher() {
     if (!window.claude?.use) {   // ouverte depuis le disque : des données inventées
@@ -97,7 +99,7 @@
   addEventListener('hashchange', () => montrer(location.hash.slice(1), true));
   addEventListener('keydown', e => { if (e.key === 'Escape' && page.choisie) choisir(null); });
   annoncer('Lecture de tes conversations', 'Un instant.', 'travail');
-  setTimeout(() => { if (!recu.app || !recu.fiches) annoncer('Toujours rien reçu', 'La page continue d’essayer. Si ça dure, recharge-la.', 'travail'); }, 10e3);
+  setTimeout(() => { if (!recu.app || !recu.fiches) annoncer('Toujours rien reçu', 'La page continue d’essayer. ' + siCaDure, 'travail'); }, 10e3);
   montrer(location.hash.slice(1) || 'carte', true);
   brancher(); preparerLaFenetre();
   setInterval(redessiner, 20e3);   // les durées avancent, et des nouvelles trop vieilles se voient

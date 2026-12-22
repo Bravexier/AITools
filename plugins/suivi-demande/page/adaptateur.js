@@ -151,10 +151,11 @@
   /** Comment rejoindre une conversation, là où la page est ouverte. L'application Claude refuse, sans le dire, qu'une page
       ouvre une conversation : la page le demande donc au PC (`parLePc`), à défaut elle ouvre la recherche, seul lien permis.
       Le lien direct ne vaut que dans un navigateur. L'adresse n'est jamais lue dans les données : elle se fabrique à partir
-      d'un identifiant dont la forme est vérifiée. */
+      d'un identifiant dont la forme est vérifiée. Sur un téléphone, le seul lien prévu mène à la liste des conversations ;
+      rien n'est demandé au PC, dont l'écran changerait à distance. */
   function ouvertureDe(t, { agent, tactile, parLePc }) {
+    if (tactile) return { genre: 'telephone', href: 'claude://code' };   // sessions cloud comprises
     if (!t.lien) return { genre: 'cloud' };
-    if (tactile) return { genre: 'telephone' };
     if (/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent)) {
       if (parLePc && CONVERSATION.test(t.lien)) return { genre: 'relais' };
       return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };

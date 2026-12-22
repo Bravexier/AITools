@@ -145,7 +145,8 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
   - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
   - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur : une à deux secondes d'attente, quelques-unes de plus quand la page vient de s'ouvrir ou n'a pas servi depuis trois minutes ;
   - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
-  - sur un téléphone, la page donne le titre à chercher.
+  - sur un téléphone, « Ouvrir mes conversations » mène à leur liste dans l'application Claude, et la page dit laquelle choisir. Pour y répondre, il faut que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
+- L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Si la page reste vide dans l'application du téléphone, l'ouvrir dans son navigateur.
 - La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
