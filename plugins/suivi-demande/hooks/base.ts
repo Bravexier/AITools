@@ -64,11 +64,15 @@ const objetsDans = (contenu: string) =>
     }
   })
 
-/** La version d'un document dans une réponse du serveur : à la racine, ou dans `results[0]`. */
+/** La version d'un document dans une réponse : à la racine d'un objet, dans `results[0]`, ou en toutes lettres pour l'outil intégré. */
 export const versionDans = (contenu: string): number | undefined =>
-  objetsDans(contenu)
-    .flatMap(lu => [lu.version, (lu.results as { version?: unknown }[] | undefined)?.[0]?.version])
-    .find((une): une is number => Number.isInteger(une))
+  [
+    ...objetsDans(contenu).flatMap(lu => [lu.version, (lu.results as { version?: unknown }[] | undefined)?.[0]?.version]),
+    Number(/committed.*now at version (\d+)/.exec(contenu)?.[1]),
+  ].find((une): une is number => Number.isInteger(une))
+
+/** Le serveur lit tous les liens d'une page, mais refuse d'écrire par certains ; l'identifiant qu'ils portent passe partout. */
+const slugDe = (adresse: string) => /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.exec(adresse)?.[0] ?? adresse
 
 const PAGES_MAX = 20
 
@@ -77,7 +81,7 @@ export async function lister($: EngineInterface, adresse: string, collection: st
   const lus: { id: string; modifie: number }[] = []
   let cursor = ''
   for (let page = 0; page < PAGES_MAX; page += 1) {
-    const reponse = await appeler($, SERVEUR, 'db_list', { slug: adresse, collection, limit: 25, ...(cursor !== '' && { cursor }) })
+    const reponse = await appeler($, SERVEUR, 'db_list', { slug: slugDe(adresse), collection, limit: 25, ...(cursor !== '' && { cursor }) })
     if (reponse.estErreur) return undefined
     const objets = objetsDans(`${reponse.texte}\n${reponse.suite ?? ''}`)
     for (const { id, updatedAt } of objets) {
@@ -94,74 +98,65 @@ export async function lister($: EngineInterface, adresse: string, collection: st
 /** La dernière version connue de chaque document : un document existant exige la sienne pour être réécrit. */
 const versions = new Map<string, number>()
 
-/** `null` pour effacer le document. */
-async function parMcp($: EngineInterface, adresse: string, chemin: string, data: Donnees | null, permis?: Permis): Promise<Resultat> {
-  const cle = `${adresse} ${chemin}`
-  const tenter = (ifVersion: number | undefined) =>
-    appeler($, SERVEUR, 'db_write', {
-      slug: adresse,
-      ops: [
-        {
-          op: data === null ? 'delete' : 'set',
-          path: chemin,
-          ...(data !== null && { data }),
-          ...(ifVersion !== undefined && { ifVersion }),
-        },
-      ],
+/** Une façon d'atteindre la base : `tenter` écrit par-dessus la version donnée, `relire` rend celle qui s'y trouve. */
+type Voie = {
+  nom: string
+  tenter: (version: number | undefined) => Promise<Reponse>
+  relire: () => Promise<number | undefined>
+}
+
+const uneLigne = (dit: string) => dit.replace(/\s+/g, ' ').trim()
+
+/** Le serveur MCP de l'application. `data` : `null` pour effacer. */
+function parMcp($: EngineInterface, adresse: string, chemin: string, data: Donnees | null): Voie {
+  const slug = slugDe(adresse)
+
+  return {
+    nom: SERVEUR,
+    tenter: ifVersion =>
+      appeler($, SERVEUR, 'db_write', {
+        slug,
+        ops: [{ op: data === null ? 'delete' : 'set', path: chemin, ...(data !== null && { data }), ...(ifVersion !== undefined && { ifVersion }) }],
+      }),
+    relire: async () => versionDans((await appeler($, SERVEUR, 'db_get', { slug, path: chemin })).texte),
+  }
+}
+
+/** L'outil intégré : la seule voie d'une session cloud. */
+function parArtifact($: EngineInterface, adresse: string, chemin: string, data: Donnees | null): Voie {
+  const [collection = '', doc_id = ''] = chemin.split('/')
+  const demander = (action: 'get' | 'set' | 'delete', plus: Donnees = {}) =>
+    limiter($, async () => {
+      const rendu = (await $.tool.call({ tool: 'ArtifactData', action, url: adresse, collection, doc_id, ...plus })) as unknown as {
+        deny?: string
+        text?: string
+        isError?: boolean
+      }
+
+      return { texte: rendu.deny ?? rendu.text ?? '', estErreur: rendu.deny !== undefined || rendu.isError === true }
     })
+
+  return {
+    nom: 'ArtifactData',
+    tenter: if_version =>
+      demander(data === null ? 'delete' : 'set', { ...(data !== null && { data }), ...(if_version !== undefined && { if_version }) }),
+    relire: async () => versionDans((await demander('get')).texte),
+  }
+}
+
+async function ecrirePar(voie: Voie, cle: string, estEffacement: boolean, permis?: Permis): Promise<Resultat> {
   const connue = versions.get(cle)
-  let reponse = await tenter(connue)
+  let reponse = await voie.tenter(connue)
   if (reponse.estErreur && /version_mismatch|ifVersion/.test(reponse.texte)) {
     // Écrit par une session précédente, ou par un autre veilleur : la version courante se relit, puis on réécrit.
     versions.delete(cle)
-    const lecture = await appeler($, SERVEUR, 'db_get', { slug: adresse, path: chemin })
-    const courante = versionDans(lecture.texte)
-    if (data !== null && connue !== undefined && courante === undefined) return EFFACEE
+    const courante = await voie.relire()
+    if (!estEffacement && connue !== undefined && courante === undefined) return EFFACEE
     if (permis !== undefined && !(await permis())) return REFUSE
-    reponse = await tenter(courante)
+    reponse = await voie.tenter(courante)
   }
-  if (reponse.estErreur) return { estEcrit: false, detail: `${SERVEUR} : ${reponse.texte.replace(/\s+/g, ' ').trim() || 'aucune réponse'}` }
-  const version = data === null ? undefined : versionDans(reponse.texte)
-  if (version === undefined) versions.delete(cle)
-  else versions.set(cle, version)
-
-  return { estEcrit: true, detail: 'à jour' }
-}
-
-/** L'outil intégré des sessions cloud qui n'ont pas le serveur MCP. Son refus nomme la version courante. */
-async function parArtifact($: EngineInterface, adresse: string, chemin: string, data: Donnees | null, permis?: Permis): Promise<Resultat> {
-  const cle = `${adresse} ${chemin}`
-  const [collection = '', doc = ''] = chemin.split('/')
-  const tenter = (version: number | undefined) =>
-    limiter($, async () => {
-      const rendu = (await $.tool.call({
-        tool: 'ArtifactData',
-        action: data === null ? 'delete' : 'set',
-        url: adresse,
-        collection,
-        doc_id: doc,
-        ...(data !== null && { data }),
-        ...(version !== undefined && { if_version: version }),
-      })) as unknown as { deny?: string; text?: string; result?: unknown }
-      const dit = rendu.deny ?? rendu.text ?? String(rendu.result ?? '')
-
-      return { texte: dit, estErreur: rendu.deny !== undefined || !/committed/.test(dit) }
-    })
-  const actuelle = (reponse: Reponse) => {
-    const trouvee = /now at version (\d+)/.exec(reponse.texte)?.[1]
-
-    return trouvee === undefined ? undefined : Number(trouvee)
-  }
-  const connue = versions.get(cle)
-  let reponse = await tenter(connue)
-  if (reponse.estErreur && actuelle(reponse) !== undefined) {
-    versions.delete(cle)
-    if (data !== null && connue !== undefined && actuelle(reponse) === 0) return EFFACEE
-    if (permis !== undefined && !(await permis())) return REFUSE
-    reponse = await tenter(actuelle(reponse))
-  }
-  if (reponse.estErreur) return { estEcrit: false, detail: `ArtifactData : ${reponse.texte.replace(/\s+/g, ' ').trim() || 'aucune réponse'}` }
-  const version = data === null ? undefined : actuelle(reponse)
+  if (reponse.estErreur) return { estEcrit: false, detail: `${voie.nom} : ${uneLigne(reponse.texte) || 'aucune réponse'}` }
+  const version = estEffacement ? undefined : versionDans(reponse.texte)
   if (version === undefined) versions.delete(cle)
   else versions.set(cle, version)
 
@@ -175,7 +170,8 @@ async function envoyer($: EngineInterface, adresse: string, chemin: string, data
   const refus: string[] = []
   for (const une of voies) {
     if (permis !== undefined && !(await permis())) return REFUSE
-    const resultat = await (une === 'mcp' ? parMcp($, adresse, chemin, data, permis) : parArtifact($, adresse, chemin, data, permis))
+    const voie = une === 'mcp' ? parMcp($, adresse, chemin, data) : parArtifact($, adresse, chemin, data)
+    const resultat = await ecrirePar(voie, `${adresse} ${chemin}`, data === null, permis)
     if (resultat.estTranche === true) return resultat
     if (resultat.estEcrit) {
       voies = [une, ...voies.filter(autre => autre !== une)]

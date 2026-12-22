@@ -234,6 +234,19 @@ test('un document déjà écrit par une session précédente : sa version se rel
   expect(un.appels.filter(une => une === 'db_get')).toHaveLength(1)
 })
 
+test('une session cloud relancée réécrit la fiche qu’elle avait laissée', PATIENCE, async ($, on) => {
+  const un = monde(on, {
+    estCloud: true,
+    mcp: 'absent',
+    sansArtifactData: false,
+    base: { 'sessions/cloud_moteur-1': { version: 7, data: { titre: 'Avant la pause' } } },
+  })
+  await demarrer($)
+  await suivre($, DEMANDE)
+  expect(un.doc('sessions/cloud_moteur-1')?.titre).toBe(DEMANDE.but)
+  expect(un.ecritures.every(une => une.voie === 'artifact')).toBe(true)
+})
+
 test('sans le serveur MCP, la page s’écrit par l’outil intégré', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true, mcp: 'absent', sansArtifactData: false, base: { 'sessions/cloud_moteur-1': { version: 4, data: {} } } })
   await demarrer($)

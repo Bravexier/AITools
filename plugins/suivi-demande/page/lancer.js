@@ -14,7 +14,7 @@
     leverLesFiltresVides();
     const { estPerimee, minutes } = fraicheur(app, Date.now()), repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' : '';
     $('#alerte').hidden = !estPerimee || !app;
-    if (estPerimee && app) ecrire($('#alerte'), `Dernières nouvelles il y a ${duree(minutes)} : le PC est éteint, ou aucune conversation n’y est ouverte.`);
+    if (estPerimee && app) ecrire($('#alerte'), `Dernières nouvelles il y a ${duree(minutes)} : le PC est éteint, ou aucune conversation n’y est ouverte. Sinon, tape /suivi dans l’une d’elles : elle dira pourquoi.`);
     $('#fraicheur').textContent = !app ? 'Aucune nouvelle encore' : estPerimee ? 'Pas à jour' : 'À jour' + (repos ? ', ' + repos : '');
     const j = app?.jauge, p = Math.max(0, Math.min(100, Math.round(j?.pourcent)));
     ecrire($('#limite'), Number.isFinite(p) ? `<span>Limite<span> de la semaine</span></span> <i style="--p:${p}%"></i><b>${p}&nbsp;%</b>` : '');

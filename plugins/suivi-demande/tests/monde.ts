@@ -4,7 +4,10 @@ import type { On } from 'claude-code'
 
 export const OUTIL = 'mcp__suivi-demande__suivre'
 export const PLAN = 'mcp__ccd_turn__update_plan'
-export const PAGE = 'https://claude.ai/artifact/00000000-0000-4000-8000-000000000000'
+const IDENTIFIANT = '00000000-0000-4000-8000-000000000000'
+export const PAGE = `https://claude.ai/artifact/${IDENTIFIANT}`
+/** Le lien court que le serveur donne pour la même page. */
+export const LIEN_COURT = 'https://claude.ai/artifact/AbCdEfGhIjKlMnOpQrStUv'
 export const REGLAGES = JSON.stringify({
   installation: { nom: 'Site de dev', url: 'https://dev.example.test/', motif: '>V(\\d+\\.\\d+\\.\\d+)<' },
 })
@@ -179,7 +182,11 @@ export const monde = (on: On, un: Monde = {}) => {
       if (un.mcp === 'absent') throw new Error('no MCP server named "claude-artifacts"')
       if (un.mcp === 'muet') return new Promise<never>(() => undefined)
       if (un.mcp !== undefined) return dire({ error: { code: 'not_found', message: un.mcp.refus } }, true)
-      if (args.slug !== PAGE) return dire({ error: { code: 'not_found', message: `no artifact ${String(args.slug)}` } }, true)
+      if (![PAGE, IDENTIFIANT, LIEN_COURT].includes(String(args.slug))) return dire({ error: { code: 'not_found', message: `no artifact ${String(args.slug)}` } }, true)
+      // Relevé sur le vrai serveur : ce lien se lit, mais ne s'écrit pas.
+      if (tool === 'db_write' && args.slug === PAGE) {
+        return dire({ error: { code: 'invalid_argument', message: 'invalid slug: this tool does not take this spelling of an artifact’s link.' } }, true)
+      }
       if (tool === 'db_get') {
         const tenu = base.get(String(args.path))
 
@@ -224,6 +231,7 @@ export const monde = (on: On, un: Monde = {}) => {
 
     return dire({ createdAt: new Date(DEPART - 3_600_000).toISOString(), ...lue })
   })
+  // Réponses relevées sur le vrai outil : son refus ne dit la version courante que si on lui en a donné une.
   on('tool.call', { tool: 'ArtifactData' }, async (_, e) => {
     if (un.sansArtifactData !== false) throw new Error('no tool named "ArtifactData" in this session')
     const { action, collection, doc_id, data, if_version } = e as unknown as {
@@ -233,11 +241,27 @@ export const monde = (on: On, un: Monde = {}) => {
       data?: Objet
       if_version?: number
     }
-    await un.pendant?.(action, `${collection}/${doc_id}`)
-    const fait = ecrire('artifact', action, `${collection}/${doc_id}`, data, if_version)
-    const dit = 'conflit' in fait ? `not written: the document is now at version ${fait.conflit}` : `committed; now at version ${fait.version}`
+    const chemin = `${collection}/${doc_id}`
+    const rendre = (dit: string) => ({ result: dit, text: dit }) as never
+    if (action === 'get') {
+      const tenu = base.get(chemin)
+      const ligne = JSON.stringify({ id: doc_id, data: tenu?.data, version: tenu?.version })
 
-    return { result: dit, text: dit }
+      return rendre(tenu === undefined ? `No document "${doc_id}" in collection "${collection}".` : `1 document from collection "${collection}":\n=== BEGIN ARTIFACT DB 0 ===\n${ligne}\n=== END ARTIFACT DB 0 ===`)
+    }
+    await un.pendant?.(action, chemin)
+    const fait = ecrire('artifact', action, chemin, data, if_version)
+    if ('conflit' in fait) {
+      const cause =
+        if_version === undefined
+          ? `${chemin} already exists and this write carried no if_version`
+          : `the document is no longer at version ${if_version}, the one this write was pinned to — ${fait.conflit === 0 ? 'it has changed or may have been deleted' : `it is now at version ${fait.conflit}`}`
+      const dit = `db write failed (version_mismatch): ${cause}; nothing was written.`
+
+      return { result: `Error: ${dit}`, text: dit, isError: true } as never
+    }
+
+    return rendre(`Database ${action} committed: "${collection}"/"${doc_id}".${action === 'delete' ? '' : ` The document is now at version ${fait.version}.`}`)
   })
 
   return {

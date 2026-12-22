@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { EtatApplication, Fiche } from '../types'
-import { avancer, COFFRE, conversation, demarrer, DEPART, dit, monde, OUTIL, PAGE, PATIENCE, PLAN, REGLE, tour } from './monde'
+import { avancer, COFFRE, conversation, demarrer, DEPART, dit, LIEN_COURT, monde, OUTIL, PAGE, PATIENCE, PLAN, REGLE, tour } from './monde'
 
 const MA_FICHE = 'sessions/local_moi'
 const COMMANDE = { command: 'suivi', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
@@ -61,6 +61,16 @@ for (const [cas, options] of [
     await tour($, 't1', { pendant: () => planifier($) })
     await avancer(un.temps, 90_000)
     expect(un.ecritures).toEqual([])
+  })
+}
+
+for (const page of [PAGE, LIEN_COURT, `${LIEN_COURT}?source=x#haut`]) {
+  test(`la page s’écrit quel que soit le lien donné : ${page}`, { ...PATIENCE, options: { page, caches: 'aucun' } }, async ($, on) => {
+    const un = monde(on)
+    await demarrer($)
+    await un.temps.advance(5000)
+    expect(un.fois('app/etat')).toBe(1)
+    expect(un.fois('sessions/local_moi')).toBe(1)
   })
 }
 
@@ -398,6 +408,19 @@ test('/suivi donne la page et ce qui se passe ; cacher, montrer et clore agissen
   expect(clos.text).toMatch(/close/)
   expect(fiche(un).demande).toBeUndefined()
   expect((await $.command.run({ ...COMMANDE, args: 'clore' })).text).toMatch(/rien à clore/)
+})
+
+test('une panne de la base se lit dans /suivi, même depuis une autre conversation, puis s’oublie', REGLE, async ($, on) => {
+  const panne: { mcp?: { refus: string } } = { mcp: { refus: 'base fermée' } }
+  const un = monde(on, panne)
+  await demarrer($)
+  await avancer(un.temps, 6000)
+  // Une autre session prend la veille : c'est à elle de dire ce qui coince.
+  un.memoire.poser('veille:bail', { par: 'local_b', jusqua: DEPART + 60_000 })
+  expect((await $.command.run({ ...COMMANDE, args: '' })).text).toMatch(/Liste des conversations : non écrit : .*base fermée/)
+  delete panne.mcp
+  await avancer(un.temps, 80_000)
+  expect((await $.command.run({ ...COMMANDE, args: '' })).text).toMatch(/Cette conversation : à jour\.\nListe des conversations : à jour\./)
 })
 
 test('/suivi dit pourquoi rien ne s’écrit', { ...PATIENCE, options: { page: PAGE, caches: 'Introuvable' } }, async ($, on) => {

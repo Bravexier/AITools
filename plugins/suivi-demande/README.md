@@ -41,7 +41,7 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
 }
 ```
 
-- `page` : l'adresse de la page. Vide : rien n'est écrit.
+- `page` : l'adresse de la page, telle que claude.ai la donne. Vide : rien n'est écrit.
 - `caches` : ce qui ne doit jamais sortir de l'ordinateur, noms ou identifiants de groupes et identifiants de conversations, séparés par des virgules. S'il n'y a rien à cacher, écrire `aucun`. **Vide, ou avec un nom de groupe inconnu : rien n'est écrit, et une page déjà remplie se vide.**
 
 Une conversation prend le plugin à son démarrage. Avant cela, la page montre son titre et son état, mais dit « Plan et équipe non reçus ».
@@ -65,7 +65,7 @@ Jamais : une conversation cachée, le titre ou le contenu d'une conversation san
 
 | Commande | Effet |
 | --- | --- |
-| `/suivi` | Donne la page, et dit si cette conversation y écrit ou pourquoi pas |
+| `/suivi` | Donne la page, et dit si cette conversation et la liste commune s'y écrivent, ou pourquoi pas |
 | `/suivi cacher` | Cache cette conversation et efface sa fiche |
 | `/suivi cacher groupe` | Cache tout son groupe |
 | `/suivi montrer` | Lève ce que ces commandes ont caché, pas ce que `caches` nomme |

@@ -472,8 +472,9 @@ let aVerifier: string[] = []
 const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Set<string>, maintenant: number) => {
   if (maintenant - inventaireLe < GROUPES_MS) return false
   const tenues = await lister($, adresse, 'sessions')
+  // Sans réponse, nouvel essai dans une minute : pas à chaque passage.
+  inventaireLe = tenues === undefined ? maintenant - GROUPES_MS + MINUTE : maintenant
   if (tenues === undefined) return false
-  inventaireLe = maintenant
   for (const { id, modifie } of tenues) {
     if (id.startsWith('local_') && !ecrites.has(id)) {
       await $.store.set(`ecrite:${id}`, 'pleine')
@@ -642,8 +643,11 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       dernierBattement = maintenant
       avant = etat
       if (aChange) await $.store.set('veille:etat', etat)
+      if ((await $.store.get('veille:souci')) !== undefined) await $.store.delete('veille:souci')
     } else {
       souci = detail
+      // Gardé pour `/suivi`, qui se tape souvent dans une autre conversation que celle qui veille.
+      await $.store.set('veille:souci', detail)
     }
   }
   await faireLeMenage($, adresse, { toutes, cachees, estSur, cles, maintenant })
@@ -702,10 +706,12 @@ const etatDuSuivi = async ($: EngineInterface) => {
   const bail = (await $.store.get('veille:bail')) as Bail | undefined
   const { estCloud } = await read($, cadre)
   const lues = estCloud ? undefined : await lesCachees($)
+  const souci = texte(await $.store.get('veille:souci'))
 
   return [
     `Page : ${adresse}`,
     `Cette conversation : ${await mettreAJour($)}.`,
+    ...(estCloud ? [] : [`Liste des conversations : ${souci ?? 'à jour'}.`]),
     `Lecture de l’application : ${bail === undefined || bail.jusqua < (await $.clock.now()) ? 'personne en ce moment' : bail.par === (await identifiant($)) ? 'cette conversation' : 'une autre conversation'}.`,
     estCloud
       ? 'Cachées : dans le cloud, seule `/suivi cacher` cache, et cette session seulement.'
