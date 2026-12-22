@@ -79,7 +79,7 @@ Une seule chose fait le chemin inverse : un clic sur « Ouvrir la conversation �
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
-- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. Claude refuse ce lien à une page, où qu'elle soit ouverte, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
+- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application ou dans une fenêtre à part, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. Claude refuse ce lien à une page, où qu'elle soit ouverte, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
 - **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
@@ -145,7 +145,8 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
   - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur : une à deux secondes d'attente, quelques-unes de plus quand la page vient de s'ouvrir ou n'a pas servi depuis trois minutes ;
   - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
   - dans l'application du téléphone, la page écrit le chemin : l'onglet Code, puis le titre à choisir ;
-  - dans un navigateur, « Ouvrir Claude Code » mène à la liste des conversations, et la page dit laquelle choisir. Sur un ordinateur, elle donne aussi l'adresse à coller dans la barre du navigateur, qui ouvre la conversation dans l'application.
+  - dans un onglet de navigateur, « Ouvrir Claude Code » mène à la liste des conversations, et la page dit laquelle choisir. Sur un ordinateur, elle donne aussi l'adresse à coller dans la barre du navigateur, qui ouvre la conversation dans l'application ;
+  - dans une fenêtre de navigateur sans onglets, celle d'un raccourci `--app=<adresse de la page>`, « Ouvrir la conversation » passe par l'ordinateur, comme dans l'application. Ce raccourci se pose sur l'ordinateur des conversations : c'est là qu'elles s'ouvrent, où que soit la fenêtre.
 - Répondre depuis un autre appareil demande que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
 - L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Elles s'affichent aussi sur un téléphone Android ; si la page y reste vide dans l'application, l'ouvrir dans le navigateur.
 - Un décor de la vue 3D peut ne pas tenir sur un appareil : mémoire graphique trop courte, programme refusé. Le Toit de nuit le remplace, la page le dit, et le menu permet de le réessayer. S'il a fait tomber la page, c'est à la visite suivante.
@@ -172,6 +173,12 @@ La vue 3D s'essaie dans un navigateur sans fenêtre, en deux minutes environ. Il
 
 ```bash
 node --test plugins/suivi-demande/tests/navigateur/vue3d.mjs
+```
+
+« Ouvrir la conversation » s'essaie de la même façon, dans une fenêtre sans onglets puis dans un onglet, en quelques secondes et sans réseau.
+
+```bash
+node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
 ```
 
 La page se regarde aussi sans compte, avec des données inventées : ouvrir `page/index.html` dans un navigateur (`?n=20` pour vingt tâches, `?vieux` pour un ordinateur éteint, `?cloud` pour une session cloud).

@@ -154,11 +154,16 @@
       - Application du téléphone : les conversations sont dans l'onglet d'à côté, il suffit de dire laquelle.
       - Navigateur : un lien mène à leur liste. Rien n'est demandé au PC, dont l'écran changerait à distance ; sur un
         ordinateur, l'adresse de la conversation peut se coller dans la barre du navigateur. Elle n'est jamais lue dans les
-        données : elle se fabrique à partir d'un identifiant dont la forme est vérifiée. */
-  function ouvertureDe(t, { agent, tactile, parLePc }) {
+        données : elle se fabrique à partir d'un identifiant dont la forme est vérifiée.
+      - Fenêtre sans onglets d'un navigateur (`aPart`), celle d'un raccourci : posée exprès à côté des conversations, elle
+        demande au PC comme l'application ; `href`, la liste, lui reste si rien ne s'ouvre. */
+  function ouvertureDe(t, { agent, tactile, aPart, parLePc }) {
     const estConnue = CONVERSATION.test(t.lien);
-    if (!/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent))
-      return { genre: 'liste', href: 'https://claude.ai/code', ...(estConnue && !tactile && { adresse: 'claude://claude.ai/epitaxy/' + t.lien }) };
+    if (!/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent)) {
+      const href = 'https://claude.ai/code';
+      if (aPart && !tactile && parLePc && estConnue) return { genre: 'relais', href };
+      return { genre: 'liste', href, ...(estConnue && !tactile && { adresse: 'claude://claude.ai/epitaxy/' + t.lien }) };
+    }
     if (tactile) return { genre: 'onglet' };
     if (!t.lien) return { genre: 'cloud' };
     if (parLePc && estConnue) return { genre: 'relais' };
