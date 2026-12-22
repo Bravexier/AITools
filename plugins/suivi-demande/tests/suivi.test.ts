@@ -299,6 +299,23 @@ test('rien ne bouge pendant une minute : seul le battement de la liste commune s
   expect(un.fois('app/etat') - communes).toBe(1)
 })
 
+test('plusieurs conversations au travail : l’application change leur ordre, rien ne se réécrit pour autant', REGLE, async ($, on) => {
+  const deux = [conversation('local_b', { state: 'working' }), conversation('local_c', { state: 'working' })]
+  let lectures = 0
+  const un = monde(on, {
+    autres: () => {
+      lectures += 1
+      return lectures % 2 === 0 ? deux : [...deux].reverse()
+    },
+  })
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  const communes = un.fois('app/etat')
+  await avancer(un.temps, 60_000)
+  expect(lectures > 4).toBe(true)
+  expect(un.fois('app/etat') - communes).toBe(1)
+})
+
 test('une seule session veille ; à son arrêt, une autre reprend sans perdre les dates', REGLE, async ($, on) => {
   const tenue = { id: 'local_b', etat: 'needs_input', depuis: 111, vivante: true, groupe: 'Atelier', titre: 'Titre de local_b' }
   const un = monde(on, {
