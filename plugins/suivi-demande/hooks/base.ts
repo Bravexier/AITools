@@ -149,9 +149,10 @@ async function ecrirePar(voie: Voie, cle: string, estEffacement: boolean, permis
   let reponse = await voie.tenter(connue)
   if (reponse.estErreur && /version_mismatch|ifVersion/.test(reponse.texte)) {
     // Écrit par une session précédente, ou par un autre veilleur : la version courante se relit, puis on réécrit.
-    versions.delete(cle)
     reponse = await voie.relire()
     if (!reponse.estErreur) {
+      // Pas avant : sans la version connue, l'autre voie referait naître un document effacé.
+      versions.delete(cle)
       const courante = versionDans(reponse.texte)
       if (!estEffacement && connue !== undefined && courante === undefined) return EFFACEE
       if (permis !== undefined && !(await permis())) return REFUSE

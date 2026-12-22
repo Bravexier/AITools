@@ -253,6 +253,22 @@ test('une relecture sans réponse ne passe pas pour une fiche effacée : la caus
   expect(JSON.stringify(un.doc('sessions/local_moi'))).toContain('ton avis')
 })
 
+test('effacée ailleurs, et la relecture ne répond pas : l’autre voie ne la fait pas renaître', REGLE, async ($, on) => {
+  let estCoupee = false
+  const un = monde(on, {
+    sansArtifactData: false,
+    pendant: op => {
+      if (estCoupee && op === 'db_get') throw new Error('lecture coupée')
+    },
+  })
+  await demarrer($)
+  await suivre($, DEMANDE)
+  un.base.delete('sessions/local_moi')
+  estCoupee = true
+  expect(dit(await suivre($, { attente: 'ton avis' }))).toMatch(/effacée entre-temps/)
+  expect(un.doc('sessions/local_moi')).toBeUndefined()
+})
+
 test('une session cloud relancée réécrit la fiche qu’elle avait laissée', PATIENCE, async ($, on) => {
   const un = monde(on, {
     estCloud: true,
