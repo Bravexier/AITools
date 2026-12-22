@@ -134,8 +134,9 @@ function demander(t) {
   const manquer = () => { if (demandee === une) { une.estManquee = true; if (page.choisie) dessinerDetail(); } };
   dessinerDetail();
   page.demander(t.lien, une.numero).catch(manquer);
-  // Encore devant la page après huit secondes, sans que le PC ait répondu : rien ne s'est ouvert. Sinon elle a cédé la place, et tout va bien.
-  setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 8e3);
+  // Le PC répond en dix secondes au pire, et n'ouvre plus un clic de quinze : encore devant la page, rien ne s'est ouvert.
+  // Si elle a cédé la place, tout va bien.
+  setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 15e3);
 }
 function ouvrir(t, sobre) {
   const { genre, href } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
