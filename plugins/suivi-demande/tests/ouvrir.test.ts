@@ -19,13 +19,15 @@ const unPc = (plus: Monde = {}): Monde => ({
 /** Ce que la page écrit : elle sert, et un clic si `id` est donné. */
 const cliquer = (un: LeMonde, le: number, plus: { id?: string; numero?: string; vue?: number } = {}) =>
   void un.base.set('app/ouvrir', { version: 1, data: { vue: plus.vue ?? le, ...(plus.id !== undefined && { id: plus.id, le, numero: plus.numero ?? 'n1' }) } })
+const etatDe = (un: LeMonde) => un.doc('app/etat') as unknown as EtatApplication
 const lectures = (un: LeMonde) => un.lectures.filter(une => une === 'app/ouvrir').length
 
 test('un clic dans la page ouvre la conversation sur le PC, une fois et une seule', REGLE, async ($, on) => {
   const un = monde(on, unPc())
   await demarrer($)
   await avancer(un.temps, 10_000)
-  expect((un.doc('app/etat') as unknown as EtatApplication).ouvre).toBe(true)
+  expect(etatDe(un).ouvre).toBe(true)
+  expect(etatDe(un).ouverte).toBeUndefined()
   expect(un.lances).toEqual([])
   cliquer(un, DEPART + 10_000)
   await avancer(un.temps, 5000)
@@ -33,6 +35,8 @@ test('un clic dans la page ouvre la conversation sur le PC, une fois et une seul
   await avancer(un.temps, 1000)
   // Le chemin entier : un programme du même nom, posé dans le dossier de la session, ne passe pas devant.
   expect(un.lances).toEqual([['D:\\Systeme\\explorer.exe', LIEN]])
+  // Une fenêtre à part reste visible : seul ce mot lui dit que la conversation s'est ouverte.
+  expect(etatDe(un).ouverte).toBe('n1')
   await avancer(un.temps, 10_000)
   expect(un.lances.length).toBe(1)
   cliquer(un, DEPART + 26_000, { id: VOISINE, numero: 'n2' })
@@ -51,6 +55,7 @@ test('ne s’ouvre jamais : un vieux clic, une conversation cachée ou inconnue,
     await avancer(un.temps, 2000)
   }
   expect(un.lances).toEqual([])
+  expect(etatDe(un).ouverte).toBeUndefined()
   expect(lectures(un)).toBeGreaterThan(faux.length)
 })
 
@@ -63,6 +68,22 @@ test('Windows tarde à rendre la main : le clic suivant s’ouvre quand même', 
     await avancer(un.temps, 6000)
   }
   expect(un.lances.length).toBe(2)
+  expect(etatDe(un).ouverte).toBeUndefined()
+})
+
+test('cachée juste avant le clic : le mot envoyé à la page ne la remontre pas', REGLE, async ($, on) => {
+  let estCachee = false
+  const un = monde(on, unPc({ autres: () => [conversation(VOISINE, { group: ATELIER }), conversation(ABSENTE, { group: estCachee ? COFFRE : ATELIER })] }))
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  expect(etatDe(un).sessions.some(une => une.id === ABSENTE)).toBe(true)
+  cliquer(un, DEPART + 10_000)
+  await avancer(un.temps, 5000)
+  estCachee = true
+  cliquer(un, DEPART + 15_000, { id: VOISINE })
+  await avancer(un.temps, 1000)
+  expect(etatDe(un).ouverte).toBe('n1')
+  expect(etatDe(un).sessions.some(une => une.id === ABSENTE)).toBe(false)
 })
 
 test('un clic déjà pris par une autre session, ou avant un rechargement, ne rouvre rien', REGLE, async ($, on) => {
@@ -127,7 +148,7 @@ for (const plateforme of ['macos', 'linux', undefined]) {
     await demarrer($)
     cliquer(un, DEPART, { id: VOISINE })
     await avancer(un.temps, 12_000)
-    expect((un.doc('app/etat') as unknown as EtatApplication).ouvre).toBeUndefined()
+    expect(etatDe(un).ouvre).toBeUndefined()
     expect(lectures(un)).toBe(0)
     expect(un.lances).toEqual([])
   })

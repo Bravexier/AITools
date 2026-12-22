@@ -41,7 +41,8 @@ button{background:none;border:0;padding:0;text-align:left;cursor:pointer}
 /* Barre de l'outil */
 #barre{display:flex;align-items:center;gap:8px 22px;padding:9px 16px;background:#150d2a;border-bottom:1px solid var(--trait)}
 #titre{flex:none;margin-right:6px} #titre h1{margin:0;font:700 20px/1.1 var(--titre)} #titre p{margin:3px 0 0;color:var(--sourd);font-size:13.5px;line-height:1.1}
-#vue{position:relative;isolation:isolate;flex:none;min-width:96px;min-height:38px;padding:0 16px;text-align:center;font:700 15px var(--titre);color:#0b0618} #vue::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--neon);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px))} #vue:hover::before{background:#b87dff}
+#vue,#fenetre{position:relative;isolation:isolate;flex:none;min-width:96px;min-height:38px;padding:0 16px;text-align:center;font:700 15px var(--titre)} #vue{color:#0b0618} #fenetre{margin-right:-12px;font-weight:600}
+:is(#vue,#fenetre)::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--neon);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px))} #vue:hover::before{background:#b87dff} #fenetre::before{background:#2a1b52} #fenetre:hover::before{background:#3a2670} #fenetre:disabled{opacity:.7;cursor:progress}
 #comptes{display:flex;flex-wrap:wrap;gap:2px 6px}
 #comptes button{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px 0 6px;border-radius:4px;font-size:15px;color:var(--sourd)}
 #comptes button b{font:700 18px var(--titre);color:var(--encre)}
@@ -54,7 +55,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 #limite i{width:92px;height:5px;background:#2a2447;position:relative} #limite i::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--encre)}
 
 .domaine[hidden]+#limite{margin-left:auto}
-#alerte,#panne{margin:0;padding:8px 16px;background:#3a2c06;color:#ffe08a;border-bottom:1px solid #7a5d10}
+#alerte,#panne,#refus{margin:0;padding:8px 16px;background:#3a2c06;color:#ffe08a;border-bottom:1px solid #7a5d10}
 #scene{position:relative;flex:1;min-height:0;overflow:hidden}
 #scene>section{position:absolute;inset:0}
 #vide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0;padding:24px;text-align:center;color:var(--sourd);background:var(--nuit)}
@@ -110,10 +111,11 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 #detail .equipe{position:static;gap:8px} #detail .agent span{white-space:normal}
 
 @media (max-width:1600px){#limite span span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} #barre{column-gap:18px}}
-@media (max-width:1400px){#barre{flex-wrap:wrap} #comptes{order:5;flex-basis:100%}}
-@media (max-width:760px){#vue{order:1;margin-left:auto} #comptes{order:2} .domaine{order:3;margin-left:0} #limite{order:4;margin-left:auto}}
+@media (max-width:1520px){#barre{flex-wrap:wrap} #comptes{order:5;flex-basis:100%}}
+@media (max-width:1780px){#barre:has(#fenetre:not([hidden])){flex-wrap:wrap} #barre:has(#fenetre:not([hidden])) #comptes{order:5;flex-basis:100%}}
+@media (max-width:760px){#vue,#fenetre{order:1;margin-left:auto} #fenetre:not([hidden])+#vue{margin-left:0} #comptes{order:2} .domaine{order:3;margin-left:0} #limite{order:4;margin-left:auto}}
 @media (max-width:560px){
-  #barre{padding:9px 10px;gap:7px 12px} #vue{min-height:44px} #comptes{flex-wrap:nowrap;justify-content:space-between} #comptes button{min-height:44px;padding:0 8px 0 2px} #comptes button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #barre{padding:9px 10px;gap:7px 12px} #vue,#fenetre{min-height:44px;min-width:0;padding:0 11px} #fenetre{margin-right:-4px} #comptes{flex-wrap:nowrap;justify-content:space-between} #comptes button{min-height:44px;padding:0 8px 0 2px} #comptes button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .domaine{flex:1} select{min-height:44px;width:100%} #limite i{width:56px}
   .regard{top:auto!important;bottom:14px} #detail{top:auto;height:88%;width:100%;border-left:0;border-top:1px solid var(--trait);box-shadow:0 -24px 60px #000}
 }

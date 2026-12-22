@@ -146,6 +146,7 @@ export const composerEtat = (
     jauge?: JaugeSemaine
     enDoute?: boolean
     ouvre?: boolean
+    ouverte?: string
     maintenant: number
   },
 ): EtatApplication => {
@@ -187,6 +188,7 @@ export const composerEtat = (
     sessions,
     ...(de.jauge !== undefined && { jauge: de.jauge }),
     ...(de.ouvre === true && { ouvre: true as const }),
+    ...(de.ouverte !== undefined && { ouverte: de.ouverte }),
   }
 }
 

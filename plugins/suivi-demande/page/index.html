@@ -14,10 +14,12 @@
   <div id="comptes" role="group" aria-label="Filtrer par état"></div>
   <label class="domaine" hidden><span class="lu">Groupe</span><select id="domaine"></select></label>
   <div id="limite"></div>
+  <button id="fenetre" hidden>Fenêtre à part</button>
   <button id="vue">Vue 3D</button>
 </header>
 <p id="alerte" role="status" hidden></p>
 <p id="panne" role="status" hidden>La vue 3D n’a pas pu démarrer dans ce navigateur. La Carte marche sans elle.</p>
+<p id="refus" role="status" hidden>La fenêtre à part ne s’est pas ouverte. Réessaie, ou passe par le menu de cette page dans Claude.</p>
 <main id="scene">
   <section id="v-carte" aria-label="Carte" hidden></section>
   <section id="v-plateau" aria-label="Plateau 3D" hidden></section>

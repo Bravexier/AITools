@@ -5,6 +5,7 @@ Montre dans **une seule page** toutes les conversations Claude Code en cours et 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
 - **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation.
 - **Vue 3D** : les mêmes tâches en estrades. Elle ne se charge qu'au premier clic.
+- **Fenêtre à part** : l'application de bureau installe la page comme un programme, avec son icône et ses raccourcis. La fenêtre se rouvre là où elle a été laissée.
 
 | Couleur | Sens |
 | --- | --- |
@@ -25,7 +26,7 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
    ```
 
    Pour les sessions cloud, voir le [README du dépôt](../../README.md).
-2. Créer la page : un Artifact fait des fichiers de `page/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `db` et une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
+2. Créer la page : un Artifact fait des fichiers de `page/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `desktop`, pour la fenêtre à part, et la capacité `db`, avec une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
 3. Régler le plugin, dans ses options ou dans `~/.claude/settings.json` :
 
 ```json
@@ -78,7 +79,7 @@ Une seule chose fait le chemin inverse : un clic sur « Ouvrir la conversation �
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
-- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. L'application refuse ce lien à une page, pas à l'ordinateur.
+- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. L'application refuse ce lien à une page, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de huit secondes, la page propose de chercher la conversation.
 - **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
@@ -142,9 +143,10 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 
 - Rejoindre une conversation dépend de l'endroit où la page est ouverte :
   - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
-  - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur, d'où quelques secondes d'attente ;
+  - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur : une à deux secondes d'attente, un peu plus juste après l'ouverture de la page ;
   - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
   - sur un téléphone, la page donne le titre à chercher.
+- La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
 - Il faut le moteur de l'application de bureau (essayé avec la 2.1.354). Le `claude` de terminal 2.1.309 ne charge pas le plugin.

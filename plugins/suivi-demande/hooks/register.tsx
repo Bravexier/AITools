@@ -460,6 +460,9 @@ let groupesLus = -Infinity
 let jaugeLue = -Infinity
 let creations: Record<string, number> = {}
 
+/** Le numéro du dernier clic servi : la page attend ce mot pour savoir que la conversation s'est ouverte. */
+let ouverte: string | undefined
+
 /** Ce qui ouvre un lien sur ce PC ; rien ailleurs que sous Windows, le seul système essayé. */
 const lanceur = async ($: EngineInterface) => {
   const { platform } = (await $.session.info().catch(() => ({}))) as { platform?: string }
@@ -638,6 +641,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       enDoute: !estSur,
       ...(avant !== undefined && { avant }),
       ...(jauge !== undefined && { jauge }),
+      ...(ouverte !== undefined && { ouverte }),
     })
   let etat = composer()
   // La liste ne donne pas la date de création : elle se lit une fois par conversation, quelques-unes par passage.
@@ -694,7 +698,12 @@ const guetterLesClics = async ($: EngineInterface) => {
   if (value === clic.numero || !(await $.store.set('clic', clic.numero, { ifVersion: version })).isSet) return
   // Sans l'attendre : un clic suivant ne doit pas patienter derrière lui. Son code de sortie ne dit rien :
   // l'explorateur rend 1 même quand le lien s'est ouvert.
-  void $.process.run([programme, lienDe(clic.id)]).catch(() => undefined)
+  void (async () => {
+    await $.process.run([programme, lienDe(clic.id)])
+    ouverte = clic.numero
+    // Par le chemin habituel, qui relit ce qui est caché : réécrire le dernier état connu pourrait remontrer un titre.
+    await veiller($, true)
+  })().catch(() => undefined)
 }
 
 /** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */

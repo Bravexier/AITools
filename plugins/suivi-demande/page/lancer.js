@@ -24,6 +24,7 @@
     leverLesFiltresVides();
     const { estPerimee, minutes } = fraicheur(app, Date.now()), repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' : '';
     page.parLePc = app?.ouvre === true && !estPerimee; if (!signale) signaler();
+    if (demandee && app?.ouverte === demandee.numero) demandee = null;   // le PC l'a ouverte
     $('#alerte').hidden = !estPerimee || !app;
     if (estPerimee && app) ecrire($('#alerte'), `Dernières nouvelles il y a ${duree(minutes)} : le PC est éteint, ou aucune conversation n’y est ouverte. Sinon, tape /suivi dans l’une d’elles : elle dira pourquoi.`);
     $('#fraicheur').textContent = !app ? 'Aucune nouvelle encore' : estPerimee ? 'Pas à jour' : 'À jour' + (repos ? ', ' + repos : '');
@@ -51,11 +52,43 @@
     }
     try {
       const db = await window.claude.use('db'); if (!db) return panne();
-      base = db; page.demander = id => { const le = Date.now(); return noter({ vue:le, id, le, numero:le.toString(36) + Math.random().toString(36).slice(2) }); };
+      base = db; page.demander = (id, numero) => { const le = Date.now(); return noter({ vue:le, id, le, numero }); };
       let estTombee = false; const tomber = () => { if (!estTombee) { estTombee = true; stops.forEach(s => s?.()); panne(); } }, stops = [];
       stops.push(db.doc('app/etat').onSnapshot(s => { app = s.exists ? s.data() : null; recu.app = true; bientot(); }, tomber));
       stops.push(db.collection('sessions').onSnapshot(s => { fiches = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); recu.fiches = true; bientot(); }, tomber));
     } catch { panne(); }
+  }
+
+  /* La fenêtre à part : l'application Claude installe la page comme un programme de l'ordinateur, avec son raccourci.
+     Ailleurs, dans un navigateur ou sur un téléphone, rien de tout cela n'existe et le bouton reste caché. */
+  async function preparerLaFenetre() {
+    const bureau = await window.claude?.use?.('desktop').catch(() => null);
+    if (bureau?.window) return habiterLaFenetre(bureau);
+    const { install } = bureau ?? {}, bouton = $('#fenetre'); let etat;
+    if (!install) return;
+    const relire = async () => { etat = await install.state().catch(() => 'unavailable'); bouton.hidden = !(etat === 'available' || etat === 'installed' && install.open); };
+    bouton.onclick = async () => {
+      bouton.disabled = true; $('#refus').hidden = true;
+      // Demandé sans rien attendre avant : l'application n'écoute qu'un vrai clic.
+      const reponse = await install[etat === 'installed' ? 'open' : 'request']().catch(() => 'failed');
+      await relire(); bouton.disabled = false; $('#refus').hidden = !['failed', 'unavailable'].includes(reponse);
+    };
+    await relire();
+  }
+  async function habiterLaFenetre({ app:{ dock }, window:fenetre }) {
+    dock.setIcon(icone()).catch(console.error);
+    // La Carte y tient sur deux colonnes. Toujours les mêmes options : d'autres recréeraient la fenêtre et rechargeraient la page.
+    const taille = { width:1720, height:1000 }, { applied, reloading } = await fenetre.setOptions({ ...taille, minWidth:400, minHeight:420 }).catch(() => ({}));
+    if (reloading) return;
+    // L'application ne retient pas où elle était : la page s'en souvient, sur ce PC. Hors écran, l'application la ramène.
+    let place = null; try { place = localStorage.getItem('fenetre'); } catch {}
+    const placer = async () => { if (place) await fenetre.setBounds(JSON.parse(place)); else if (applied === 'next_open') await fenetre.place({ anchor:'center', ...taille }); };
+    // Refusé tant qu'elle est cachée, pendant l'installation : elle se place dès qu'elle se montre.
+    for (let i = 0; i < 60 && !await placer().then(() => true, () => false); i++) await new Promise(ok => setTimeout(ok, 1e3));
+    setInterval(async () => {
+      const ici = JSON.stringify(await fenetre.getBounds().catch(() => null));
+      if (ici !== 'null' && ici !== place) try { localStorage.setItem('fenetre', place = ici); } catch {}
+    }, 3e3);
   }
 
   $('#domaine').onchange = e => filtrer('domaine', e.target.value);
@@ -66,6 +99,6 @@
   annoncer('Lecture de tes conversations', 'Un instant.', 'travail');
   setTimeout(() => { if (!recu.app || !recu.fiches) annoncer('Toujours rien reçu', 'La page continue d’essayer. Si ça dure, recharge-la.', 'travail'); }, 10e3);
   montrer(location.hash.slice(1) || 'carte', true);
-  brancher();
+  brancher(); preparerLaFenetre();
   setInterval(redessiner, 20e3);   // les durées avancent, et des nouvelles trop vieilles se voient
 }

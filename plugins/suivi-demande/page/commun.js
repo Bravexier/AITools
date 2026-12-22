@@ -56,6 +56,16 @@ const tete = (etat, claude) => `<svg class="tete e-${etat}${claude ? ' claude' :
   + (etat === 'attente' ? '<g class="main"><rect x="60" y="14" width="9" height="36" rx="4.5"/><rect x="57.6" y="1" width="13.8" height="15" rx="6"/></g>' : '')
   + '<path class="antenne" d="M32 11V6"/><circle class="led" cx="32" cy="4.6" r="3"/><rect class="oreille" x="3.5" y="25" width="10" height="20" rx="5"/><rect class="oreille" x="50.5" y="25" width="10" height="20" rx="5"/>'
   + '<rect class="coque" x="8" y="10" width="48" height="48" rx="14"/><rect class="cadre" x="13" y="16.5" width="38" height="35" rx="9.5"/><rect class="ecran" x="15.4" y="18.9" width="33.2" height="30.2" rx="7.4"/>' + VISAGES[etat] + '</svg>';
+/** La même tête en image, pour l'icône de la fenêtre à part : l'application ne prend qu'un PNG. */
+function icone() {
+  const c = Object.assign(document.createElement('canvas'), { width:256, height:256 }), g = c.getContext('2d');
+  const bloc = (couleur, x, y, l, h, r) => { g.fillStyle = couleur; g.beginPath(); g.roundRect(x, y, l, h, r); g.fill(); };
+  g.scale(4, 4); g.translate(0, 2);
+  bloc('#aab0d2', 30.8, 5, 2.4, 7, 0); bloc('#2fc4ff', 29, 1.6, 6, 6, 3); bloc('#8674dd', 3.5, 25, 10, 20, 5); bloc('#8674dd', 50.5, 25, 10, 20, 5);
+  bloc('#b9abff', 8, 10, 48, 48, 14); bloc('#0d1022', 13, 16.5, 38, 35, 9.5); bloc('#2fc4ff', 15.4, 18.9, 33.2, 30.2, 7.4);
+  bloc('#071426', 21.8, 25, 6.4, 12, 3.2); bloc('#071426', 35.8, 25, 6.4, 12, 3.2); bloc('#071426', 27, 41.4, 10, 3.2, 1.6);
+  return c.toDataURL('image/png');
+}
 const buste = t => { const p = avancement(t), C = 2 * Math.PI * 34;
   return `<span class="buste e-${t.etat}"><svg class="anneau" viewBox="0 0 72 72" aria-hidden="true"><circle class="fond" cx="36" cy="36" r="34"${p === null ? ' stroke-dasharray="3 7"' : ''}/>${p ? `<circle class="fait" cx="36" cy="36" r="34" stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}"/>` : ''}</svg>${tete(t.etat, !t.chef)}</span>`; };
 const depuisAgent = (a, t) => a.etat === 'repos' && t.fige ? 'travaillait il y a ' + duree(t.fige) : ({ travail:'au travail depuis ', fini:'a fini il y a ', bloque:'en échec il y a ', repos:'arrêté, lancé il y a ' })[a.etat] + duree(a.depuis);
@@ -118,13 +128,13 @@ async function montrer(vue, sansAncre) {
 const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile, parLePc: page.parLePc });
 /** Vrai si la page est dessinée en ce moment : ni onglet caché, ni cadre mis de côté par l'application. */
 const estALEcran = () => new Promise(dire => { const non = setTimeout(dire, 500, false); requestAnimationFrame(() => { clearTimeout(non); dire(true); }); });
-let demandee = null;   // la conversation demandée au PC : { id, estManquee }
+let demandee = null;   // la conversation demandée au PC : { id, numero, estManquee }
 function demander(t) {
-  const une = demandee = { id:t.id, estManquee:false };
+  const une = demandee = { id:t.id, numero:Date.now().toString(36) + Math.random().toString(36).slice(2), estManquee:false };
   const manquer = () => { if (demandee === une) { une.estManquee = true; if (page.choisie) dessinerDetail(); } };
   dessinerDetail();
-  page.demander(t.lien).catch(manquer);
-  // Encore devant la page après huit secondes : rien ne s'est ouvert. Sinon elle a cédé la place, et tout va bien.
+  page.demander(t.lien, une.numero).catch(manquer);
+  // Encore devant la page après huit secondes, sans que le PC ait répondu : rien ne s'est ouvert. Sinon elle a cédé la place, et tout va bien.
   setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 8e3);
 }
 function ouvrir(t, sobre) {

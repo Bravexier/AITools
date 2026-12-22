@@ -216,6 +216,8 @@ export type EtatApplication = {
   jauge?: JaugeSemaine
   /** Ce PC sait ouvrir une conversation quand la page le demande (voir `Ouverture`). */
   ouvre?: true
+  /** Le numéro du dernier clic qu'il a servi. */
+  ouverte?: string
 }
 
 /**
