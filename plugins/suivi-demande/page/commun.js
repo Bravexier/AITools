@@ -104,12 +104,19 @@ function filtrer(champ, valeur) {
 /* La vue 3D n'arrive qu'au premier clic ; si elle ne peut pas démarrer, la Carte reste. */
 const charger = attributs => new Promise((ok, non) => { const s = Object.assign(document.createElement('script'), attributs); s.onload = ok; s.onerror = () => non(new Error('Introuvable : ' + s.src)); document.head.append(s); });
 const THREE_JS = { src:'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js', integrity:'sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O', crossOrigin:'anonymous' };
+const DECORS_EN_PLUS = ['iles', 'temple', 'orbite', 'table', 'clairiere'];
 let troisD = null;
 const preparer3d = () => troisD ??= (async () => {
   const b = $('#vue'); b.disabled = true; b.textContent = 'Chargement…'; $('#panne').hidden = true;
   try {
     if (!window.THREE) await charger(THREE_JS);
-    if (!vues.plateau) { await charger({ src:'droide.js' }); await charger({ src:'plateau.js' }); }
+    if (!vues.plateau) {
+      await charger({ src:'droide.js' }); await charger({ src:'decors/outils.js' });
+      // Demandés ensemble, exécutés dans l'ordre du menu. Le Toit de nuit est nécessaire ; un autre qui n'arrive pas manque au menu, rien de plus.
+      const decor = nom => charger({ src:`decors/${nom}.js`, async:false });
+      await Promise.all([decor('toit'), ...DECORS_EN_PLUS.map(nom => decor(nom).catch(console.error))]);
+      await charger({ src:'plateau.js' });
+    }
     vues.plateau.preparer(); return true;
   } catch (e) { console.error(e); troisD = null; $('#panne').hidden = false; return false; }
   finally { b.disabled = false; b.textContent = 'Vue 3D'; }

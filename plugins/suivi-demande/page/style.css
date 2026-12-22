@@ -117,7 +117,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 @media (max-width:560px){
   #barre{padding:9px 10px;gap:7px 12px} #vue,#fenetre{min-height:44px;min-width:0;padding:0 11px} #fenetre{margin-right:-4px} #comptes{flex-wrap:nowrap;justify-content:space-between} #comptes button{min-height:44px;padding:0 8px 0 2px} #comptes button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .domaine{flex:1} select{min-height:44px;width:100%} #limite i{width:56px}
-  .regard{top:auto!important;bottom:14px} #detail{top:auto;height:88%;width:100%;border-left:0;border-top:1px solid var(--trait);box-shadow:0 -24px 60px #000}
+  #detail{top:auto;height:88%;width:100%;border-left:0;border-top:1px solid var(--trait);box-shadow:0 -24px 60px #000}
 }
 @media (max-width:400px){#comptes{gap:0} #comptes button{gap:5px;padding:0 3px 0 0}}
 @media (prefers-reduced-motion:no-preference){
@@ -157,9 +157,15 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 .h3d{position:absolute;left:0;top:0;width:212px;transition:opacity .2s} .h3d .holo{display:grid;gap:2px;padding:8px 12px 10px}
 .h3d b{font:700 15px/1.15 var(--titre)} .h3d .q{font-weight:600;font-size:13.5px;line-height:1.2;color:color-mix(in srgb,var(--c) 82%,#fff)} .h3d span{font-size:14.5px;line-height:1.2} .h3d small{font-size:13.5px;color:var(--sourd)}
 .h3d i{display:block;width:1.5px;transform:translateX(105px);background:linear-gradient(var(--c),transparent)}
-.regard{position:absolute;right:14px;top:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px} .regard .tour{display:flex;gap:7px}
+.commandes{position:absolute;right:14px;top:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px 14px}
+.decor{display:flex;align-items:center;gap:8px;font-size:15px;text-shadow:0 0 3px #000,0 0 8px #000,0 0 14px #000} .decor select{width:auto;min-height:40px;font:500 15px var(--titre)}
+.regard{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px} .regard .tour{display:flex;gap:7px}
 .regard button{--c:var(--trait);--k:9px;min-height:40px;padding:0 15px;font:600 14.5px var(--titre)} .regard button::after{background:#150d2a} .regard button:hover::after{background:#2a1b52}
 .regard [aria-pressed=true]{--c:var(--neon);color:#0b0618} .regard [aria-pressed=true]::after,.regard [aria-pressed=true]:hover::after{background:var(--neon)} .regard .tour button{padding:0;width:44px;text-align:center;font-size:22px;line-height:1}
+.attente3d{position:absolute;inset:0;display:grid;place-items:center;font:500 18px var(--titre);background:rgba(8,5,18,.62);pointer-events:none}
 .aide{position:absolute;left:16px;bottom:10px;margin:0;color:var(--sourd);font-size:14px;text-shadow:0 0 6px #000;pointer-events:none}
 .clavier:focus-within{width:auto;height:auto;clip-path:none;z-index:3;left:16px;top:14px;padding:10px 14px;margin:0;list-style:none;background:#150d2a}
-@media (max-width:760px),(pointer:coarse){.aide{display:none} .regard button{min-height:44px}} @media (max-width:560px){.h3d{width:176px} .h3d i{transform:translateX(87px)} .regard{left:10px;right:10px;justify-content:center}}
+@media (max-width:760px),(pointer:coarse){.aide{display:none} .regard button,.decor select{min-height:44px}}
+@media (max-width:560px){.h3d{width:176px} .h3d i{transform:translateX(87px)}
+  /* petit écran : le décor reste en haut, les boutons descendent sous le pouce, et le doigt traverse l'espace entre les deux */
+  .commandes{inset:10px 10px 14px;flex-flow:column;align-items:flex-start;pointer-events:none} .commandes>*{pointer-events:auto} .regard{margin-top:auto;align-self:stretch;justify-content:center}}

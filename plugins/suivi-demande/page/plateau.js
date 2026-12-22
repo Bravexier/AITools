@@ -1,17 +1,21 @@
-/* ---------- Vue « Plateau 3D » : une estrade par tâche, sur un toit la nuit ----------
-   Chargée au premier clic. Le décor est dressé une fois ; seule l'estrade dont l'état ou l'équipe a changé est refaite.
+/* ---------- Vue « Plateau 3D » : une estrade par tâche, dans le décor choisi ----------
+   Chargée au premier clic. Le décor (`decors/`) est dressé une fois ; seule l'estrade dont l'état ou l'équipe a changé est refaite.
    L'ordre est calculé à l'ouverture, ce qui a besoin de toi devant, puis ne bouge plus. */
 vues.plateau = (() => {
   const hote = $('#v-plateau');
   hote.innerHTML = `<canvas aria-hidden="true"></canvas><div class="etiquettes"></div>
     <ul class="lu clavier"></ul>
-    <div class="regard"><button class="holo" data-m="haut">Vue plongeante</button><button class="holo" data-m="sol">À hauteur d’androïde</button><span class="tour" hidden><button class="holo" data-pas="-1" aria-label="Estrade précédente">‹</button><button class="holo" data-pas="1" aria-label="Estrade suivante">›</button></span></div>
+    <div class="attente3d" hidden>Mise en place du décor…</div>
+    <div class="commandes"><label class="decor"><span>Décor</span><select>${Object.entries(DECORS).map(([nom, d]) => `<option value="${nom}">${esc(d.nom)}</option>`).join('')}</select></label>
+    <div class="regard"><button class="holo" data-m="haut">Vue plongeante</button><button class="holo" data-m="sol">À hauteur d’androïde</button><span class="tour" hidden><button class="holo" data-pas="-1" aria-label="Estrade précédente">‹</button><button class="holo" data-pas="1" aria-label="Estrade suivante">›</button></span></div></div>
     <p class="aide">Glisser : tourner. Clic droit : déplacer. Molette : zoomer.</p>`;
   let scene3d = null;
   return {
     /** Dresse la scène ; lève une erreur si le navigateur n'a pas de 3D, et la Carte reste. */
     preparer() { scene3d ??= lancer(); },
-    montrer() { scene3d.reprendre(); }, cacher() { scene3d.pause(); }, maj(estFiltre) { scene3d.maj(estFiltre); }, choix(t) { scene3d.viser(t); }
+    montrer() { scene3d.reprendre(); }, cacher() { scene3d.pause(); }, maj(estFiltre) { scene3d.maj(estFiltre); }, choix(t) { scene3d.viser(t); },
+    /** Relevés pour les essais dans un navigateur : `tests/navigateur/vue3d.mjs`. */
+    sonde() { return scene3d.sonde(); }
   };
 
   function lancer() {
@@ -19,11 +23,13 @@ vues.plateau = (() => {
     const teinte = etat => etat in HEX ? etat : 'programmee';   // en pause ou arrêté : éteint, comme programmé
     const canvas = $('canvas', hote), couche = $('.etiquettes', hote);
     const renderer = new T.WebGLRenderer({ canvas, antialias:true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25;
-    const scene = new T.Scene(); scene.background = new T.Color(0x07060f); scene.fog = new T.FogExp2(0x0c0822, .0135);
-    const camera = new T.PerspectiveCamera(38, 1, .1, 500), essai = new T.PerspectiveCamera(38, 1, .1, 500);
+    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+    // Un petit écran reçoit un décor allégé ; un appareil qui peine, une image moins fine plutôt qu'une image saccadée.
+    const PETIT = innerWidth < 620 || tactile, FINESSE = Math.min(devicePixelRatio || 1, PETIT ? 1.6 : 2); let finesse = FINESSE, lenteur = 0; renderer.setPixelRatio(finesse);
+    const O3 = outils3d(T, renderer), hasard = O3.semer(20261127);
+    const scene = new T.Scene();
+    const camera = new T.PerspectiveCamera(38, 1, .3, 2500), essai = new T.PerspectiveCamera(38, 1, .3, 2500);
     const miroir = new T.Group(); miroir.scale.y = -1; scene.add(miroir);   // reflet du sol mouillé : les lumières, retournées sous un sol translucide
-    let graine = 20261127; const hasard = () => { graine |= 0; graine = graine + 0x6D2B79F5 | 0; let x = Math.imul(graine ^ graine >>> 15, 1 | graine); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
     const a3 = (o, x, y, z) => { o.position.set(x, y, z); return o; }, boite = (w, h, d) => new T.BoxGeometry(w, h, d);
     const piece = (g, x, y, z, rx) => { g = g.toNonIndexed(); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
     const fondre = ps => { const n = ps.reduce((s, p) => s + p.attributes.position.count, 0), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
@@ -39,25 +45,55 @@ vues.plateau = (() => {
       r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.22, 'rgba(255,255,255,.42)'); r.addColorStop(.6, 'rgba(255,255,255,.08)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); })();
     const lueur = (hex, t, op = .85, ordre = 2) => { const s = new T.Sprite(new T.SpriteMaterial({ map:texLueur, color:hex, blending:T.AdditiveBlending, depthWrite:false, transparent:true, opacity:op, toneMapped:false, fog:false })); s.scale.setScalar(t); s.renderOrder = ordre; return s; };
 
-    scene.add(new T.HemisphereLight(0x9a90ff, 0x1a0f33, 2.3)); scene.add(a3(new T.DirectionalLight(0xff5fd0, 1.1), -7, 9, -14)); scene.add(a3(new T.DirectionalLight(0xbcc6ff, 2.1), 8, 16, 12));
-    const sol = new T.Mesh(new T.PlaneGeometry(400, 120).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color:0x0a0a16, roughness:.92, metalness:0, transparent:true, opacity:.8 })); sol.position.z = 46.8; scene.add(sol);
-    const trame = new T.GridHelper(120, 75, 0x6a3cd8, 0x3a2a78); trame.position.set(0, .012, 46.8); trame.material.transparent = true; trame.material.opacity = .15; trame.renderOrder = 1; scene.add(trame);
-    // garde-corps du toit et ville au loin
-    scene.add(a3(new T.Mesh(boite(160, .9, .4), mSombre), 0, .45, -13)); [scene, miroir].forEach(g => g.add(a3(new T.Mesh(boite(160, .04, .06), mNeon), 0, .93, -12.8)));
-    const fenetres = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#05050c'; g.fillRect(0, 0, 64, 128);
-      const cs = ['#ffb86b', '#b99cff', '#ff7ad9', '#e8e4ff']; for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) if (hasard() < .11) { g.globalAlpha = .15 + hasard() * .45; g.fillStyle = cs[Math.floor(hasard() * 4)]; g.fillRect(x * 8 + 2, y * 8 + 2, 4, 5); }
-      const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; return t; });
-    for (let i = 0; i < 90; i++) { const w = 4 + hasard() * 9, h = 9 + hasard() * hasard() * 52, d = 4 + hasard() * 9, g = boite(w, h, d), uv = g.attributes.uv;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * Math.max(1, Math.round(w / 2.5)), uv.getY(k) * Math.max(1, Math.round(h / 5)));
-      scene.add(a3(new T.Mesh(g, new T.MeshBasicMaterial({ map:fenetres[i % 3] })), (hasard() - .5) * 190, h / 2 - 6, -26 - hasard() * 70));
-      if (i % 7 === 0) scene.add(a3(new T.Mesh(new T.PlaneGeometry(1.2, 5 + hasard() * 8), new T.MeshBasicMaterial({ color:i % 14 ? 0xff4fd8 : NEON, toneMapped:false })), (hasard() - .5) * 150, 8 + hasard() * 14, -24 - hasard() * 20)); }
-    const brume = lueur(0x6a1fd0, 1, .55, 0); brume.scale.set(320, 70, 1); brume.position.set(0, 6, -110); scene.add(brume);
+    /* ----- Décor : tout ce qui entoure les estrades ----- */
+    let decor = null, prets = false, enCharge = 0;
+    const voile = $('.attente3d', hote), liste = $('.decor select', hote), GARDES = new Set([mSombre, mNeon, mDalle, mCoque, mEcran]);
+    const memoire = { lire() { try { return localStorage.getItem('decor'); } catch { return null; } }, garder(nom) { try { localStorage.setItem('decor', nom); } catch {} } };
+    /** Rend à la carte graphique ce que porte un objet du décor, sauf ce qui sert encore ailleurs. */
+    const rendre = o => { if (o.isLight || o.isInstancedMesh) o.dispose(); if (!o.geometry?.userData.garde) o.geometry?.dispose();
+      [].concat(o.material ?? []).forEach(m => { if (m.userData.garde || GARDES.has(m)) return; for (const k in m) if (m[k]?.isTexture && m[k] !== texLueur) m[k].dispose(); m.dispose(); }); };
+    function deshabiller() {
+      estrades.forEach(demonter); estrades = []; membres = [];
+      [decor.groupe, decor.reflet].forEach(g => { g.traverse(rendre); g.removeFromParent(); }); decor.fermer?.(); O3.vider(); decor = null;
+    }
+    function habiller(nom) {
+      if (decor) deshabiller();
+      prets = false; lenteur = 0; if (finesse !== FINESSE) renderer.setPixelRatio(finesse = FINESSE);
+      const groupe = new T.Group(), reflet = new T.Group(); scene.add(groupe); miroir.add(reflet); scene.background = scene.fog = scene.environment = null;
+      const d = DECORS[nom].dresser({ T, O3, renderer, scene, groupe, reflet, hasard:O3.semer(20261127), a3, boite, lueur, texLueur, mSombre, mNeon, NEON, HEX, calme, petit:PETIT }) ?? {};
+      decor = { nom, groupe, reflet, ...d }; renderer.toneMappingExposure = d.exposition ?? 1.25; miroir.visible = !!d.reflets; RUE = d.rue ?? 3; ALLEE = d.allee ?? 1.35;
+      [mCoque, mSombre].forEach(m => { m.envMapIntensity = d.ambiance ?? 1; m.needsUpdate = true; });
+    }
+    /** Change de décor sans changer de vue. */
+    function redresser() { const v = visee?.id; habiller(liste.value); if (!actif) return; peupler(true); visee = estrades.find(e => e.id === v) ?? null; aller(true); preparerProgrammes(); }
+    /** Prépare tous les programmes de la carte graphique en parallèle, sous un voile.
+        On les interroge un à un : la promesse de three.js resterait sans réponse si une estrade était refaite entre-temps. */
+    function preparerProgrammes() {
+      poser(0); prets = estrades.length > 0; voile.hidden = false; enCharge = performance.now();
+      [null, ...(decor.cibles ?? [])].forEach(c => { renderer.setRenderTarget(c); renderer.compile(scene, camera); }); renderer.setRenderTarget(null);
+    }
+    function charge() { if (!enCharge) return false; if (performance.now() - enCharge < 10e3 && renderer.info.programs.some(p => !p.isReady())) return true; enCharge = 0; voile.hidden = true; return false; }
+
+    /* ----- Lampes : un nombre fixe. Qu'il change, et la carte graphique refait tous ses programmes ----- */
+    const LAMPES = Array.from({ length:PETIT ? 8 : 12 }, () => { const l = new T.PointLight(0xffffff, 0, 11, 2); l.k = 0; scene.add(l); return l; });
+    /** Elles vont aux tâches actives, puis aux plus proches de ce que tu regardes, et ne changent d'estrade qu'éteintes. */
+    function eclairer(dt) {
+      const par = new Map(estrades.map(e => [e.id, e])), pas = calme ? 1 : dt * 4;
+      const loin = e => Math.hypot(e.vx - vue.x, e.vz - vue.z) + (mode === 'haut' && teinte(e.t.etat) === 'programmee' ? 1000 : 0);
+      const elues = estrades.filter(e => e.vh || e.h > .03).sort((a, b) => loin(a) - loin(b)).slice(0, LAMPES.length), libres = elues.filter(e => !LAMPES.some(l => l.tache === e.id));
+      LAMPES.forEach(l => {   // `tache`, pas `id` : three.js numérote lui-même ses objets
+        if (!elues.some(e => e.id === l.tache)) { l.k -= pas; if (l.k <= 0 || !par.has(l.tache)) { l.tache = libres.shift()?.id; l.k = 0; } }
+        const e = par.get(l.tache); if (!e) { l.intensity = 0; return; }
+        if (elues.includes(e)) l.k = Math.min(1, l.k + pas);
+        l.intensity = e.feu.f * Math.max(0, e.h) * l.k; l.color.set(e.feu.c); l.position.set(e.x, e.dy + 3.1, e.z + e.feu.z);
+      });
+    }
 
     // État de la vue. Sur téléphone, on arrive à hauteur d'androïde : l'ensemble y serait illisible.
     let L = 1, H = 1, mode = innerWidth < 620 ? 'sol' : 'haut', visee = null, survol = null, anim = null, actif = false, aLaMain = false;
 
     /* ----- Estrades : une par tâche ----- */
-    const PAR_RANG = 4, MONTRES = 12, FILS_DE_LUMIERE = new Set([gPupitre, gPupitreLum, gAnneau, mSombre, mDalle, mNeon]);
+    const PAR_RANG = 4, MONTRES = 12, FILS_DE_LUMIERE = new Set([gPupitre, gPupitreLum, gAnneau, mSombre, mDalle, mNeon]), estGarde = x => FILS_DE_LUMIERE.has(x) || x.userData?.garde;
     let estrades = [], membres = [];
     /** Ceux qui travaillent, puis les derniers partis, jusqu'à douze ; l'hologramme compte les autres. */
     const equipeDe = t => { const vifs = t.agents.filter(a => a.etat === 'travail'); return [...vifs, ...t.agents.filter(a => a.etat !== 'travail').slice(0, Math.max(0, MONTRES - vifs.length))]; };
@@ -68,18 +104,19 @@ vues.plateau = (() => {
       const w = Math.max(4.7, col * 1.5 + 1.1), d = 3.4 + (rangs ? .45 : 0) + rangs * 1.75, e = { id:t.id, forme:formeDe(t), t, w, d, x:0, z:0, h:0, vx:0, vz:0, vh:1, vd:0, debout:0, equipe:[] };
       e.grp = new T.Group(); e.ref = new T.Group(); scene.add(e.grp); miroir.add(e.ref);
       const deux = (g, m, x, y, z) => [e.grp, e.ref].forEach(p => p.add(a3(new T.Mesh(g, m), x, y, z)));
-      e.grp.add(a3(new T.Mesh(boite(w, .16, d), mDalle), 0, .08, 0));
-      [[w, 0, d / 2], [w, 0, -d / 2]].forEach(([l, x, z]) => deux(boite(l, .035, .05), mNeon, x, .17, z)); [w / 2, -w / 2].forEach(x => deux(boite(.05, .035, d), mNeon, x, .17, 0));
+      const nLum = decor.neon ?? mNeon, sSombre = decor.sombre ?? mSombre, solide = (g, m, x, y, z) => { const o = a3(new T.Mesh(g, m), x, y, z); o.castShadow = o.receiveShadow = true; e.grp.add(o); return o; };
+      if (!decor.sansDalle) solide(decor.dalle ? O3.uvMonde(boite(w, .16, d), decor.dalle.userData.pas ?? 4) : boite(w, .16, d), decor.dalle ?? mDalle, 0, .08, 0);
+      [[w, 0, d / 2], [w, 0, -d / 2]].forEach(([l, x, z]) => deux(boite(l, .035, .05), nLum, x, .17, z)); [w / 2, -w / 2].forEach(x => deux(boite(.05, .035, d), nLum, x, .17, 0));
       const zc = d / 2 - 1.75, allume = teinte(t.etat);
-      e.grp.add(a3(new T.Mesh(new T.CylinderGeometry(1.12, 1.24, .22, 30), mSombre), 0, .27, zc)); deux(new T.TorusGeometry(1.2, .03, 6, 56).rotateX(Math.PI / 2), mNeon, 0, .37, zc);
-      e.grp.add(a3(new T.PointLight(HEX[allume], allume === 'programmee' ? 10 : 34, 11, 2), 0, 3.1, zc + 1.2));
-      const poste = (etat, x, y, z, k) => { const m = a3(new T.Mesh(gPupitre, mSombre), x, y, z); m.scale.setScalar(k); e.grp.add(m); [e.grp, e.ref].forEach(p => { const l = a3(new T.Mesh(gPupitreLum, mLum(etat)), x, y, z); l.scale.setScalar(k); p.add(l); });
+      solide(new T.CylinderGeometry(1.12, 1.24, .22, 48), sSombre, 0, .27, zc); deux(new T.TorusGeometry(1.2, .03, 6, 56).rotateX(Math.PI / 2), nLum, 0, .37, zc);
+      e.feu = { c:HEX[allume], f:(allume === 'programmee' ? 10 : 34) * (decor.feux ?? 1), z:zc + 1.2 };
+      const poste = (etat, x, y, z, k) => { const m = solide(gPupitre, sSombre, x, y, z); m.scale.setScalar(k); [e.grp, e.ref].forEach(p => { const l = a3(new T.Mesh(gPupitreLum, mLum(etat)), x, y, z); l.scale.setScalar(k); p.add(l); });
         if (etat !== 'programmee') { e.grp.add(a3(lueur(HEX[etat], 2, .5), x, y + .75 * k, z + .95 * k)); e.ref.add(a3(lueur(HEX[etat], 2, .36, -1), x, y + .75 * k, z + .95 * k)); } };
       const entrer = (m, x, y, z) => {
         Object.assign(m, { e, feu:teinte(m.etat), loc:new T.Vector3(x, y, z), pos:new T.Vector3(), M:{}, phase:hasard() * 6.28, g:new T.Group(), r:new T.Group() }); poste(m.feu, x, y, z, m.k); e.equipe.push(m);
         const anneau = () => { const a = new T.Mesh(gAnneau, mLum(m.feu)); a.position.y = .03; return a; };
         m.g.add(anneau()); if (m.feu !== 'programmee') { m.g.add(a3(lueur(HEX[m.feu], 1.8, .8), 0, 1.76, .22)); m.r.add(a3(lueur(HEX[m.feu], 1.8, .6, -1), 0, 1.76, .22), anneau()); }
-        scene.add(m.g); miroir.add(m.r); DROID.parts.forEach(p => m.M[p.name] = new T.Matrix4());
+        if (decor.disque) { m.disque = decor.disque(m); m.g.add(m.disque); } scene.add(m.g); miroir.add(m.r); DROID.parts.forEach(p => m.M[p.name] = new T.Matrix4());
       };
       entrer({ chef:true, etat:t.etat, nom:nomChef(t), claude:!t.chef, k:1.2 }, 0, .38, zc - .1);
       ag.forEach((a, i) => { const r = Math.floor(i / PAR_RANG), c = i % PAR_RANG, n = Math.min(PAR_RANG, ag.length - r * PAR_RANG);
@@ -88,14 +125,14 @@ vues.plateau = (() => {
       e.equipe.forEach((m, i) => { const r = Math.ceil(i / 2), s = i % 2 ? -1 : 1; m.front = new T.Vector3(s * r * 1.62, 0, d / 2 + 1.75 - r * .3); });
       // enseigne : couchée face à la vue plongeante, dressée derrière l'équipe à hauteur d'androïde
       const c = document.createElement('canvas'); c.width = 1024; c.height = 256; e.toile = c; e.tex = new T.CanvasTexture(c); e.tex.colorSpace = T.SRGBColorSpace; e.tex.anisotropy = 8;
-      const lw = 5.6, mat = new T.MeshBasicMaterial({ map:e.tex, transparent:true, blending:T.AdditiveBlending, depthWrite:false, toneMapped:false, side:T.DoubleSide, fog:false });
+      const lw = 5.6, mat = new T.MeshBasicMaterial({ map:e.tex, transparent:true, blending:decor.enseigne?.pleine ? T.NormalBlending : T.AdditiveBlending, depthWrite:false, toneMapped:false, side:T.DoubleSide, fog:false });
       e.ens = new T.Mesh(new T.PlaneGeometry(lw, lw / 4), mat); e.ens.renderOrder = 2; e.grp.add(e.ens); e.ensRef = e.ens.clone(); e.ensRef.renderOrder = -1; e.ref.add(e.ensRef);
-      e.cible = new T.Mesh(boite(w + .3, 2.6, d + 1.6), new T.MeshBasicMaterial()); e.cible.position.set(0, 1.2, .8); e.cible.visible = false; e.cible.userData.e = e; e.grp.add(e.cible);
+      e.cible = new T.Mesh(boite(w + .3, 2.6, d + 1.6), new T.MeshBasicMaterial()); e.cible.position.set(0, 1.2, .8); e.cible.visible = false; e.cible.userData.e = e; e.grp.add(e.cible); decor.socle?.({ e, w, d, zc, solide, deux });
       return e;
     }
     /** Rend à la carte graphique ce qui n'appartient qu'à cette estrade. */
     function demonter(e) {
-      const jeter = o => { if (o.isSprite) return o.material.dispose(); if (o.geometry && !FILS_DE_LUMIERE.has(o.geometry)) o.geometry.dispose(); if (o.material && !FILS_DE_LUMIERE.has(o.material) && !Object.values(lum).includes(o.material)) o.material.dispose(); };
+      const jeter = o => { if (o.isInstancedMesh) o.dispose(); if (o.isSprite) return o.material.dispose(); if (o.geometry && !estGarde(o.geometry)) o.geometry.dispose(); if (o.material && !estGarde(o.material) && !Object.values(lum).includes(o.material)) o.material.dispose(); };
       [e.grp, e.ref, ...e.equipe.flatMap(m => [m.g, m.r])].forEach(g => { g.traverse(jeter); g.removeFromParent(); }); e.tex.dispose();
     }
     /** Les textes d'une estrade suivent les nouvelles sans la refaire. */
@@ -107,7 +144,7 @@ vues.plateau = (() => {
     const css = etat => ({ travail:'#7fdcff', attente:'#ffe07a', fini:'#8bffc2', bloque:'#ff8d98', programmee:'#b3b7de' })[teinte(etat)];
     const peindre = e => { const quand = ligneEtat(e.t), sceau = e.t.titre + '\n' + quand; if (e.sceau === sceau) return; e.sceau = sceau;
       const g = e.toile.getContext('2d'), police = t => g.font = `700 ${t}px Oxanium, Bahnschrift, "Segoe UI", sans-serif`; g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; let t = 118; police(t); while (g.measureText(e.t.titre).width > 980 && t > 24) police(t -= 4);
-      g.shadowColor = '#b77bff'; g.shadowBlur = 24; g.fillStyle = '#f3ecff'; g.fillText(e.t.titre, 512, 116, 1000); g.shadowBlur = 8; g.shadowColor = css(e.t.etat); g.fillStyle = css(e.t.etat); g.font = '600 62px "Barlow Semi Condensed", "Arial Narrow", sans-serif'; g.fillText(quand, 512, 204, 1000); e.tex.needsUpdate = true; };
+      const n = decor.enseigne ?? {}; g.shadowColor = n.halo ?? '#b77bff'; g.shadowBlur = n.flou ?? 24; g.fillStyle = n.encre ?? '#f3ecff'; if (n.pleine) { g.save(); g.lineJoin = 'round'; g.lineWidth = 13; g.globalAlpha = .5; g.strokeStyle = n.halo; g.strokeText(e.t.titre, 512, 116, 1000); g.restore(); } g.fillText(e.t.titre, 512, 116, 1000); g.shadowBlur = n.pleine ? 16 : 8; g.shadowColor = n.pleine ? n.halo : css(e.t.etat); if (n.pleine) { g.fillStyle = n.halo; g.font = '600 62px "Barlow Semi Condensed", "Arial Narrow", sans-serif'; g.fillText(quand, 512, 204, 1000); g.fillText(quand, 512, 204, 1000); } g.fillStyle = css(e.t.etat); g.font = '600 62px "Barlow Semi Condensed", "Arial Narrow", sans-serif'; g.fillText(quand, 512, 204, 1000); e.tex.needsUpdate = true; };
     document.fonts?.load('700 118px Oxanium').then(() => document.fonts.load('600 62px "Barlow Semi Condensed"')).then(() => estrades.forEach(e => { e.sceau = ''; peindre(e); })).catch(() => {});
 
     /** Accorde les estrades aux tâches. Rend vrai si l'une d'elles est arrivée, partie ou refaite. */
@@ -142,7 +179,7 @@ vues.plateau = (() => {
     function garnir() {
       if (membres.length > places) {
         couches.splice(0).forEach(l => [l.im, l.rf].forEach(i => { i?.removeFromParent(); i?.dispose(); })); places = Math.max(32, membres.length * 2);
-        const pose = (g, m, ou) => { const i = new T.InstancedMesh(g, m, places); i.frustumCulled = false; ou.add(i); return i; };
+        const pose = (g, m, ou) => { const i = new T.InstancedMesh(g, m, places); i.frustumCulled = false; i.castShadow = i.receiveShadow = m !== mEcran; ou.add(i); return i; };
         moules.forEach(({ part, mat, g }) => couches.push({ part, mat, im:pose(g, matD[mat], scene), rf:mat === 'glow' ? pose(g, mEcran, miroir) : null }));
       }
       const c = new T.Color();
@@ -151,20 +188,20 @@ vues.plateau = (() => {
     }
     const mBras = new T.Matrix4(), eul = new T.Euler(), ech = new T.Vector3(), q0 = new T.Quaternion(), dec = new T.Vector3();
     const bras = (m, U, F, ux, uz, fx) => { mBras.makeRotationFromEuler(eul.set(ux, 0, uz)).setPosition(PIV[U]); m.M[U].multiplyMatrices(m.M.body, mBras); mBras.makeRotationFromEuler(eul.set(fx, 0, 0)).setPosition(dec.subVectors(PIV[F], PIV[U])); m.M[F].multiplyMatrices(m.M[U], mBras); };
-    function poser(s) { const sol = Math.max(0, ...estrades.map(e => e.debout));   // à hauteur d'androïde, les enseignes voisines s'effacent
+    function poser(s) { estrades.forEach(e => e.dy = decor.flotte ? decor.flotte(e, calme ? 0 : s) * e.h : 0); const sol = Math.max(0, ...estrades.map(e => e.debout));   // à hauteur d'androïde, les enseignes voisines s'effacent
       membres.forEach(m => { const j = calme ? 0 : 1, e = m.e; let ua = 0, fa = -.12, ub = 0, fb = -.12, zb = 0;
         if (m.etat === 'travail') { ua = ub = -.55; fa = -1 + Math.sin(s * 9 + m.phase) * .06 * j; fb = -1 + Math.sin(s * 8.2 + m.phase + 1) * .06 * j; }
         if (m.etat === 'attente') { ub = -2.8; fb = -.2; zb = Math.sin(s * 2.4 + m.phase) * .09 * j; }
-        m.pos.lerpVectors(m.loc, m.front, e.debout); m.pos.set(e.x + m.pos.x, m.pos.y * e.h, e.z + m.pos.z);
+        m.pos.lerpVectors(m.loc, m.front, e.debout); m.pos.set(e.x + m.pos.x, m.pos.y * e.h + e.dy, e.z + m.pos.z); m.disque?.scale.setScalar(Math.max(.001, e.debout)); if (e.plaque) e.plaque.scale.setScalar(Math.max(.001, 1 - sol * 1.6));
         const y = Math.max(.001, e.h) * m.k; m.M.body.compose(m.pos, q0, e.h > .03 ? ech.set(m.k, y, m.k) : ech.set(0, 0, 0)); bras(m, 'armU1', 'armF1', ua, 0, fa); bras(m, 'armU-1', 'armF-1', ub, zb, fb);
         [m.g, m.r].forEach(g => { g.position.copy(m.pos); g.scale.set(m.k, y, m.k); g.visible = e.h > .03; }); });
       couches.forEach(l => { membres.forEach((m, i) => { l.im.setMatrixAt(i, m.M[l.part]); l.rf?.setMatrixAt(i, m.M[l.part]); }); l.im.instanceMatrix.needsUpdate = true; if (l.rf) l.rf.instanceMatrix.needsUpdate = true; });
-      estrades.forEach(e => { [e.grp, e.ref].forEach(g => { g.position.set(e.x, 0, e.z); g.scale.y = Math.max(.001, e.h); g.visible = e.h > .03; });
+      estrades.forEach(e => { [e.grp, e.ref].forEach(g => { g.position.set(e.x, e.dy, e.z); g.scale.y = Math.max(.001, e.h); g.visible = e.h > .03; });
         [e.ens, e.ensRef].forEach(n => { const u = e.debout; n.position.set(0, .68 + ((e.haut || 4.5) - .68) * u, (e.d / 2 + 1.28) * (1 - u) - (e.d / 2 + .35) * u); n.rotation.x = -.77 * (1 - u); n.scale.setScalar(1 + .35 * u); }); e.ens.material.opacity = 1 - Math.max(0, Math.min(1, sol)) * (L < 620 ? 1 : (1 - e.debout) * .9); });
     }
 
     /* ----- Disposition en rangs, choisie pour remplir la fenêtre ----- */
-    const RUE = 3, ALLEE = 1.35;
+    let RUE = 3, ALLEE = 1.35;
     const vue = { th:0, ph:.8, r:40, x:0, y:1, z:0 };
     function ranger(l, maxi) { const tot = l.reduce((s, e) => s + e.w + ALLEE, -ALLEE), n = Math.max(1, Math.ceil(tot / maxi)), but = tot / n * 1.04, rangs = [[]]; let w = 0;
       l.forEach(e => { const r = rangs[rangs.length - 1]; if (r.length && w + e.w / 2 > but && rangs.length < n + 1) { rangs.push([e]); w = e.w + ALLEE; } else { r.push(e); w += e.w + ALLEE; } });
@@ -176,20 +213,23 @@ vues.plateau = (() => {
       for (let tour = 0; tour < 4; tour++) { let y0, y1; for (vv.r = 7; vv.r < 150; vv.r += .4) { camera0(essai, vv); let ok = true; y0 = 9; y1 = -9; let x1 = 0; pts.forEach(p => { p3.set(...p).project(essai); x1 = Math.max(x1, p3.z > 1 ? 9 : Math.abs(p3.x)); /* derrière la caméra : trop près */ y0 = Math.min(y0, p3.y); y1 = Math.max(y1, p3.y); }); ok = x1 < .965 && y1 - y0 < haut + bas; if (ok) break; }
         const ecart = (y0 + y1) / 2 - (haut - bas) / 2; const k = vv.r * Math.tan(camera.fov * Math.PI / 360) * ecart; if (v.ph < 1.2) vv.z -= k / Math.cos(v.ph); else vv.y += k; if (Math.abs(ecart) < .01) break; }
       return vv; }
+    /** Part de l'image à remplir, en haut et en bas. Sur un petit écran, le menu du décor et les boutons prennent leur place sur le dessin. */
+    const marges = (haut, bas) => L < 620 ? [$('.decor', hote).offsetHeight + 18, $('.regard', hote).offsetHeight + 22].map(px => Math.max(.5, 1 - 2 * px / H)) : [haut, bas];
     function plan() {
       const l = estrades.filter(e => visibles().includes(e.t)); let mieux = null;
-      if (l.length) for (const maxi of [5, 9, 13, 17, 21, 26, 31, 38]) { const g = ranger(l, maxi), pts = [-1, 1].flatMap(s => [[s * g.lw / 2, 0, g.z0], [s * g.lw / 2, 2.6, g.z0], [s * g.lw / 2, 0, g.z1]]); const v = cadrer(pts, { th:0, ph:.8, r:40, x:0, y:1, z:(g.z0 + g.z1) / 2 }, .9, .86); if (!mieux || v.r < mieux.v.r) mieux = { g, v }; }
+      if (l.length) for (const maxi of [5, 9, 13, 17, 21, 26, 31, 38]) { const g = ranger(l, maxi), pts = [-1, 1].flatMap(s => [[s * g.lw / 2, 0, g.z0], [s * g.lw / 2, 2.6, g.z0], [s * g.lw / 2, 0, g.z1]]); const v = cadrer(pts, { th:0, ph:.8, r:40, x:0, y:1, z:(g.z0 + g.z1) / 2 }, ...marges(.9, .86)); if (!mieux || v.r < mieux.v.r) mieux = { g, v }; }
       return { l, mieux };
     }
     /** Calcule les cibles, puis y va en douceur. `garderVue` : tu as réglé la caméra toi-même, elle ne bouge pas. */
     function aller(tout, garderVue) {
+      $('.tour', hote).hidden = mode !== 'sol'; hote.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
       const { l, mieux } = plan(); if (!mieux) { estrades.forEach(e => e.vh = 0); lisser(vue); return; }
       if (mode === 'sol' && !l.includes(visee)) visee = l[0];
       estrades.forEach(e => { const p = mieux.g.place.get(e); e.vh = p ? 1 : 0; if (p) { e.vx = p.x; e.vz = p.z; } e.vd = mode === 'sol' && e === visee ? 1 : 0; });
-      let v = mieux.v;
+      let v = mieux.v; const sceau = [...mieux.g.place].map(([e, p]) => [e.id, p.x.toFixed(2), p.z.toFixed(2), e.w, e.d]).join(); if (decor.cadre && sceau !== decor.sceau) { decor.sceau = sceau; decor.cadre(mieux.g); }
       if (mode === 'sol') { const f = visee.vz + visee.d / 2, large = Math.max(...visee.equipe.map(m => Math.abs(m.front.x))) + 1.1; estrades.forEach(e => { if (e !== visee && e.vz + e.d / 2 > f + .6) e.vh = 0; });
-        const serre = L / H < 1, bord = Math.min(large, serre ? 2.6 : 99); let sommet = 5; for (let i = 0; i < 3; i++) { v = cadrer([[visee.vx - bord, 0, f + 1.7], [visee.vx + bord, 0, f + 1.7], [visee.vx, sommet, f + 1.7]], { th:0, ph:1.49, r:14, x:visee.vx, y:1.7, z:f + 1.2 }, .84, .84); const pm = H / (2 * Math.tan(camera.fov * Math.PI / 360) * v.r), n = Math.min(3, Math.ceil(222 / (1.62 * pm))); visee.haut = 2.75 + ((visee.equipe.length > 1 ? n : 1) * 84 + 26) / pm + .75; sommet = L < 620 ? 4.6 : visee.haut + .9; } }
-      $('.tour', hote).hidden = mode !== 'sol'; hote.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode)); etiqueter(true); lisser(garderVue ? vue : v, tout);
+        const serre = L / H < 1, bord = Math.min(large, serre ? 2.6 : 99); let sommet = 5; for (let i = 0; i < 3; i++) { v = cadrer([[visee.vx - bord, 0, f + 1.7], [visee.vx + bord, 0, f + 1.7], [visee.vx, sommet, f + 1.7]], { th:0, ph:1.49, r:14, x:visee.vx, y:1.7, z:f + 1.2 }, ...marges(.84, .84)); const pm = H / (2 * Math.tan(camera.fov * Math.PI / 360) * v.r), n = Math.min(3, Math.ceil(222 / (1.62 * pm))); visee.haut = 2.75 + ((visee.equipe.length > 1 ? n : 1) * 84 + 26) / pm + .75; sommet = L < 620 ? 4.6 : visee.haut + .9; } }
+      etiqueter(true); lisser(garderVue ? vue : v, tout);
     }
     function lisser(v, tout) { if (tout || calme) { Object.assign(vue, v); estrades.forEach(e => { e.x = e.vx; e.z = e.vz; e.h = e.vh; e.debout = e.vd || 0; }); anim = null; } else anim = { t:0, de:{ ...vue }, a:{ ...v }, es:estrades.map(e => ({ x:e.h < .03 ? e.vx : e.x, z:e.h < .03 ? e.vz : e.z, h:e.h, d:e.debout })) }; }
 
@@ -231,20 +271,26 @@ vues.plateau = (() => {
     clavier.addEventListener('focusin', e => survoler(aId(e))); clavier.addEventListener('focusout', () => survoler(null)); clavier.onclick = e => { const x = aId(e); if (x) choisir(x.id); };
 
     /* ----- Boucle ----- */
-    let avant = 0;
+    let avant = 0, dessinees = 0;
     const doux = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    function image(now) { if (!actif) return; const dt = Math.min(.05, (now - avant) / 1000); avant = now;
+    function jauger(ms) { if (ms > 400 || enCharge) return; lenteur = lenteur * .96 + (ms > 36 ? .04 : 0); if (lenteur > .6 && finesse > 1) { finesse = Math.max(1, finesse * .8); lenteur = 0; renderer.setPixelRatio(finesse); } }
+    function image(now) { if (!actif) return; jauger(now - avant); const dt = Math.min(.05, (now - avant) / 1000); avant = now;
       if (anim) { anim.t = Math.min(1, anim.t + dt / 1.1); const u = doux(anim.t); for (const k in anim.a) vue[k] = anim.de[k] + (anim.a[k] - anim.de[k]) * u; estrades.forEach((e, i) => { const s = anim.es[i]; e.x = s.x + (e.vx - s.x) * u; e.z = s.z + (e.vz - s.z) * u; e.h = s.h + (e.vh - s.h) * u; e.debout = s.d + ((e.vd || 0) - s.d) * u; }); if (anim.t >= 1) anim = null; }
-      camera0(camera, vue);
-      poser(now / 1000); renderer.render(scene, camera); placer(); requestAnimationFrame(image); }
+      camera0(camera, vue); if (charge()) { requestAnimationFrame(image); return; }
+      decor.animer?.(calme ? 0 : now / 1000, calme ? 0 : dt, camera); poser(now / 1000); eclairer(dt); renderer.render(scene, camera); dessinees++; placer(); requestAnimationFrame(image); }
     function mesurer() { const w = hote.clientWidth, h = hote.clientHeight; if (!w || !h) return false; if (w === L && h === H) return false; L = w; H = h; renderer.setSize(L, H, false); camera.aspect = L / H; camera.updateProjectionMatrix(); return true; }
     new ResizeObserver(() => { if (actif && mesurer()) aller(!page.choisie && mode === 'haut', aLaMain); }).observe(hote);
+    liste.value = DECORS[memoire.lire()] ? memoire.lire() : 'toit'; habiller(liste.value);
+    liste.onchange = () => { memoire.garder(liste.value); redresser(); };
+    // Un téléphone reprend la carte graphique à une page mise de côté : au retour, les images cuites sont à refaire.
+    canvas.addEventListener('webglcontextrestored', () => { O3.oublier(); redresser(); });
     const laisserPlace = () => hote.style.right = page.choisie && innerWidth > 900 ? '408px' : '0';
     return {
-      reprendre() { if (actif) return; actif = true; aLaMain = false; laisserPlace(); mesurer(); peupler(true); const e = page.choisie && estrades.find(x => x.id === page.choisie); if (e) { mode = 'sol'; visee = e; } aller(true); avant = performance.now(); requestAnimationFrame(image); },
+      reprendre() { if (actif) return; actif = true; aLaMain = false; laisserPlace(); mesurer(); peupler(true); const e = page.choisie && estrades.find(x => x.id === page.choisie); if (e) { mode = 'sol'; visee = e; } aller(true); if (!prets) preparerProgrammes(); avant = performance.now(); requestAnimationFrame(image); },
       pause() { actif = false; },
-      maj(estFiltre) { if (!actif) return; if (peupler() || estFiltre) aller(false, aLaMain && !estFiltre); else etiqueter(); },
-      viser(t) { laisserPlace(); if (t) { mode = 'sol'; visee = estrades.find(e => e.id === t.id) ?? null; } survol = null; aLaMain = false; mesurer(); aller(); }
+      maj(estFiltre) { if (!actif) return; if (peupler() || estFiltre) aller(false, aLaMain && !estFiltre); else etiqueter(); if (!prets && estrades.length) preparerProgrammes(); },
+      viser(t) { laisserPlace(); if (t) { mode = 'sol'; visee = estrades.find(e => e.id === t.id) ?? null; } survol = null; aLaMain = false; mesurer(); aller(); },
+      sonde: () => ({ decor:decor.nom, visee:visee?.id, pieds:visee && (.5 - p3.copy(visee.equipe[0].pos).project(camera).y / 2) * H, images:dessinees, finesse, lampes:LAMPES.map(l => [l.tache, l.intensity]), programmes:renderer.info.programs.length, ...renderer.info.memory })
     };
   }
 })();

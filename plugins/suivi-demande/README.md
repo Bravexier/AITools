@@ -4,7 +4,7 @@ Montre dans **une seule page** toutes les conversations Claude Code en cours et 
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
 - **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation.
-- **Vue 3D** : les mêmes tâches en estrades. Elle ne se charge qu'au premier clic.
+- **Vue 3D** : les mêmes tâches en estrades, dans l'un des six décors du menu « Décor » (Toit de nuit, Îles brisées, Temple englouti, Station en orbite, Table de jeu, Clairière lumineuse). Chaque appareil retient le sien. Elle ne se charge qu'au premier clic.
 - **Fenêtre à part** : l'application de bureau installe la page comme un programme, avec son icône et ses raccourcis. La fenêtre se rouvre là où elle a été laissée.
 
 | Couleur | Sens |
@@ -26,7 +26,7 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
    ```
 
    Pour les sessions cloud, voir le [README du dépôt](../../README.md).
-2. Créer la page : un Artifact fait des fichiers de `page/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `desktop`, pour la fenêtre à part, et la capacité `db`, avec une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
+2. Créer la page : un Artifact fait des fichiers de `page/` et de son dossier `decors/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `desktop`, pour la fenêtre à part, et la capacité `db`, avec une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
 3. Régler le plugin, dans ses options ou dans `~/.claude/settings.json` :
 
 ```json
@@ -165,6 +165,12 @@ claude plugin test plugins/suivi-demande
 
 ```bash
 node --test plugins/suivi-demande/page/adaptateur.test.mjs
+```
+
+La vue 3D s'essaie dans un navigateur sans fenêtre, en deux minutes environ. Il faut Node 22, Edge ou Chrome (sinon, son chemin dans `NAVIGATEUR`), et le réseau, car la page prend three.js sur jsdelivr.
+
+```bash
+node --test plugins/suivi-demande/tests/navigateur/vue3d.mjs
 ```
 
 La page se regarde aussi sans compte, avec des données inventées : ouvrir `page/index.html` dans un navigateur (`?n=20` pour vingt tâches, `?vieux` pour un ordinateur éteint, `?cloud` pour une session cloud).
