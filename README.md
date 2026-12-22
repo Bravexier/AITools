@@ -8,7 +8,7 @@ Ce dépôt est un marketplace : `.claude-plugin/marketplace.json` liste les plug
 
 | Plugin | Rôle |
 | --- | --- |
-| [`suivi-demande`](plugins/suivi-demande/README.md) | Suit chaque demande : but, étapes, sous-tâches, temps, agents. Dans une page publiée, en local comme en cloud. |
+| [`suivi-demande`](plugins/suivi-demande/README.md) | Toutes les conversations en cours et leurs équipes d'agents dans une seule page : état, plan, questions en attente. |
 | [`git-guard`](plugins/git-guard/README.md) | Refuse les pushs forcés ou vers une branche protégée, demande avant d'effacer du travail. Claude Code et Copilot. |
 | [`organisation`](plugins/organisation/README.md) | Agents au même format, contrôle des écarts, carte HTML, hook « seule commande permise ». |
 | [`consommation`](plugins/consommation/README.md) | Où partent les jetons de Claude Code : modèles, sessions, sous-agents, cache, base d'une session. |

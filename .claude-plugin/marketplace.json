@@ -7,7 +7,7 @@
     {
       "name": "suivi-demande",
       "source": "./plugins/suivi-demande",
-      "description": "Suivi de la demande en cours : but, étapes, sous-tâches, temps de travail, reste estimé et agents, dans une page publiée, en local comme en cloud."
+      "description": "Toutes les conversations en cours et leurs équipes dans une seule page : état, plan, agents, questions en attente."
     },
     {
       "name": "git-guard",
