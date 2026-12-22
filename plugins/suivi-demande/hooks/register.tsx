@@ -9,6 +9,7 @@ import type {
   Conversation,
   Demande,
   EtatApplication,
+  Gardees,
   Groupe,
   Installation,
   JaugeSemaine,
@@ -17,7 +18,7 @@ import type {
   Suivi,
 } from '../types'
 
-import { appeler, ecrire, effacer } from './base'
+import { appeler, ecrire, effacer, lister } from './base'
 import { consigne, OUTIL, REGLAGES, schema } from './consigne'
 import {
   estInstallee,
@@ -45,6 +46,7 @@ import {
   memeEtat,
   prendreBail,
 } from './veille'
+import type { Noms } from './veille'
 
 const MOD = 'suivi-demande'
 /** La liste d'étapes que l'application demande à chaque session. */
@@ -62,6 +64,8 @@ const REPOS_MS = 5 * MINUTE
 /** Une demande déclarée puis oubliée ne masque pas la suite. */
 const OUBLI_MS = 24 * 60 * MINUTE
 const MENAGE_MS = 24 * 60 * MINUTE
+/** La page ne montre plus une session cloud muette depuis sept jours ; sa fiche part un jour plus tard. */
+const CLOUD_MS = 8 * 24 * 60 * MINUTE
 
 // Changer l'étiquette quand la forme d'une valeur change : elle écarte ce
 // qu'une version précédente a rangé, qui survit à un rechargement.
@@ -229,19 +233,51 @@ const seLire = async ($: EngineInterface) => {
   return estErreur ? undefined : lireConversation(lu)
 }
 
+/** Une autre conversation. Supprimée, elle compte comme archivée ; rien si l'application ne répond pas. */
+const lireUneAutre = async ($: EngineInterface, id: string): Promise<Conversation | undefined> => {
+  const { texte: lu, estErreur } = await appeler($, APPLICATION, 'get_session', { session_id: id })
+  if (estErreur) return /not found|no session|unknown session/i.test(lu) ? { id, activite: 0, vivante: false, archivee: true } : undefined
+  const une = lireConversation(lu)
+
+  return une === undefined ? undefined : { ...une, vivante: false }
+}
+
 const relireLesGroupes = async ($: EngineInterface) => {
   const { texte: lu, estErreur } = await appeler($, 'ccd_sidebar', 'list_groups', {})
-  groupes = (estErreur ? undefined : lireGroupes(lu)) ?? groupes
+  const lus = estErreur ? undefined : lireGroupes(lu)
+  groupes = lus ?? groupes
+
+  return lus !== undefined
 }
 
+/** Ce qui ne sort pas du PC ; rien si l'application ne dit pas si un groupe nommé existe. */
 const lesCachees = async ($: EngineInterface) => {
-  const gardees = (await $.store.get('cachees')) as Partial<Cachees> | undefined
-  const lues = lireCaches(reglages.caches, gardees, groupes)
-  if (lues.inconnus.length === 0) return lues
-  await relireLesGroupes($)
+  const gardees = (await $.store.get('cachees')) as Partial<Gardees> | undefined
+  const connus = (await $.store.get('caches:noms')) as Noms | undefined
+  let lues = lireCaches(reglages.caches, gardees, groupes, connus)
+  if (lues.inconnus.length > 0) {
+    if (!(await relireLesGroupes($))) return undefined
+    lues = lireCaches(reglages.caches, gardees, groupes, connus)
+  }
+  if (JSON.stringify(lues.noms) !== JSON.stringify(connus ?? {})) await $.store.set('caches:noms', lues.noms)
 
-  return lireCaches(reglages.caches, gardees, groupes)
+  return lues
 }
+
+/** Cachée, ou lancée par une conversation cachée, de proche en proche. Dans le doute, elle l'est. */
+const estInterdite = async ($: EngineInterface, une: Conversation, cachees: Cachees) => {
+  let ici: Conversation | undefined = une
+  for (let pas = 0; pas < 5; pas += 1) {
+    if (ici === undefined || estCachee(ici, cachees)) return true
+    if (ici.parent === undefined) return false
+    ici = await lireUneAutre($, ici.parent)
+  }
+
+  return false
+}
+
+/** Ce que `/suivi cacher` a gardé, tel quel : s'il change avant l'envoi, ce qui allait partir n'en a plus le droit. */
+const empreinteDesGardees = async ($: EngineInterface) => JSON.stringify(await $.store.get('cachees'))
 
 const refusDesCachees = (inconnus: readonly string[]) =>
   inconnus.length > 0
@@ -306,12 +342,28 @@ let dernierDetail = 'rien n’a encore été écrit'
 let prochainEssai = -Infinity
 let derniereIdentite = -Infinity
 
-/** Écrit `sessions/<id>` si elle a changé ; rend ce qu'il faut en dire. */
+let estMoiCachee = false
+
+const CACHEE = 'conversation cachée : rien n’est écrit'
+const MUETTE = 'rien n’est écrit : l’application ne répond pas'
+
+/**
+ * Écrit `sessions/<id>` si elle a changé ; rend ce qu'il faut en dire. La
+ * marque locale `ecrite:<id>` dit au veilleur qu'une fiche est dans la base :
+ * « nue » (ni titre, ni plan, ni équipe) ou « pleine ». Qui efface la retire.
+ */
 const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
   const adresse = await adresseDeLaPage($)
   if (adresse === undefined) return (dernierDetail = 'aucune page réglée')
   const maintenant = await $.clock.now()
-  if (!estRestauree || maintenant < prochainEssai) return dernierDetail
+  const id = await identifiant($)
+  if (id === undefined || !estRestauree || maintenant < prochainEssai) return dernierDetail
+  const marque = `ecrite:${id}`
+  if (dernierEnvoi !== '' && (await $.store.get(marque)) === undefined) {
+    // Le veilleur l'a effacée : elle se réécrit si elle en a de nouveau le droit.
+    dernierEnvoi = ''
+    dernierBrut = ''
+  }
   const un = await read($, cadre)
   const etat = await read($, suivi)
   const equipe = await read($, agents)
@@ -325,26 +377,36 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
     moi?.groupe?.id ?? null,
     un.estCloud && tour.estActif ? Math.floor(maintenant / MINUTE) : 0,
   ])
-  const attendUnGroupe = !un.estCloud && moi?.groupe == null && maintenant - derniereIdentite >= MINUTE
-  if (brut === dernierBrut && !attendUnGroupe) return dernierDetail
-
-  if (!un.estCloud) {
+  const doitSeRelire = !un.estCloud && (moi?.groupe == null || estMoiCachee) && maintenant - derniereIdentite >= MINUTE
+  if (brut === dernierBrut && !doitSeRelire) return dernierDetail
+  // Lu avant de juger : ce qui change ensuite annule l'envoi.
+  const gardees = await empreinteDesGardees($)
+  let estNue = false
+  if (un.estCloud) {
+    // Le cloud n'a ni groupes ni réglage : seule la commande y cache.
+    const { conversations = [] } = ((await $.store.get('cachees')) ?? {}) as Partial<Gardees>
+    estMoiCachee = conversations.includes(id)
+  } else {
     // Relue avant chaque écriture : la conversation a pu passer dans un groupe caché.
-    moi = await seLire($)
+    const soi = await seLire($)
     derniereIdentite = maintenant
-    if (moi?.groupe === undefined) {
-      prochainEssai = maintenant + (moi === undefined ? MINUTE : VEILLE_MS)
-      return (dernierDetail = moi === undefined ? 'rien n’est écrit : l’application ne répond pas' : 'rien n’est écrit : groupe pas encore connu')
+    if (soi?.groupe === undefined) {
+      prochainEssai = maintenant + (soi === undefined ? MINUTE : VEILLE_MS)
+      return (dernierDetail = soi === undefined ? MUETTE : 'rien n’est écrit : groupe pas encore connu')
     }
-    const { cachees, inconnus } = await lesCachees($)
-    if (cachees === undefined) {
+    moi = soi
+    const lues = await lesCachees($)
+    if (lues?.estSur !== true) {
       prochainEssai = maintenant + MINUTE
-      return (dernierDetail = refusDesCachees(inconnus))
+      return (dernierDetail = lues === undefined ? MUETTE : refusDesCachees(lues.inconnus))
     }
-    if (estCachee(moi, cachees)) {
-      dernierBrut = brut
-      return (dernierDetail = 'conversation cachée : rien n’est écrit')
-    }
+    estMoiCachee = await estInterdite($, soi, lues.cachees)
+    estNue = soi.groupe === null
+  }
+  if (estMoiCachee) {
+    dernierBrut = brut
+    dernierEnvoi = ''
+    return (dernierDetail = CACHEE)
   }
   const { agentType } = (await $.session.info().catch(() => ({}))) as { agentType?: string }
   const fiche = composerFiche({
@@ -360,17 +422,20 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
         etat: tour.estActif || equipe.some(estAuTravail) ? ('working' as const) : ('unread' as const),
       },
     }),
-    estAllegee: !un.estCloud && moi?.groupe === null,
+    estAllegee: estNue,
   })
   const empreinte = JSON.stringify(fiche) + (un.estCloud && tour.estActif ? Math.floor(maintenant / MINUTE) : '')
   if (empreinte !== dernierEnvoi) {
-    const id = (await identifiant($)) ?? ''
-    const { estEcrit, detail } = await ecrire($, adresse, `sessions/${id}`, { ...fiche, majLe: maintenant })
+    // Avant l'envoi : si la réponse se perd, le veilleur sait quand même qu'une fiche est peut-être partie.
+    if (!estNue || (await $.store.get(marque)) === undefined) await $.store.set(marque, 'pleine')
+    const permis = async () => (await empreinteDesGardees($)) === gardees
+    const { estEcrit, detail } = await ecrire($, adresse, `sessions/${id}`, { ...fiche, majLe: maintenant }, permis)
     if (!estEcrit) {
       prochainEssai = maintenant + VEILLE_MS
       return (dernierDetail = detail)
     }
-    if (dernierEnvoi === '') await $.store.set(`ecrite:${id}`, 1)
+    // Et de nouveau après : un effacement a pu la retirer pendant l'envoi.
+    await $.store.set(marque, estNue ? 'nue' : 'pleine')
     dernierEnvoi = empreinte
   }
   dernierBrut = brut
@@ -396,40 +461,114 @@ const lacherLeBail = async ($: EngineInterface) => {
   if ((value as Bail | undefined)?.par === moi?.id) await $.store.delete('veille:bail', { ifVersion: version })
 }
 
-/** Oublie tout ce que le PC garde d'une conversation dont la fiche est partie. */
-const oublier = async ($: EngineInterface, id: string, prefixes: readonly string[]) => {
-  for (const prefixe of prefixes) await $.store.delete(`${prefixe}:${id}`)
+let inventaireLe = -Infinity
+/** Conversations absentes de la liste, qui s'arrête à cent : à relire une à une, quelques-unes par passage. */
+let aVerifier: string[] = []
+
+/**
+ * Compare avec ce que la base tient vraiment, toutes les dix minutes : une
+ * fiche sans marque en retrouve une, et se fait juger comme les autres.
+ */
+const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Set<string>, maintenant: number) => {
+  if (maintenant - inventaireLe < GROUPES_MS) return false
+  const tenues = await lister($, adresse, 'sessions')
+  if (tenues === undefined) return false
+  inventaireLe = maintenant
+  for (const { id, modifie } of tenues) {
+    if (id.startsWith('local_') && !ecrites.has(id)) {
+      await $.store.set(`ecrite:${id}`, 'pleine')
+      ecrites.add(id)
+    } else if (id.startsWith('cloud_') && maintenant - modifie > CLOUD_MS) {
+      await effacer($, adresse, `sessions/${id}`)
+    }
+  }
+
+  return true
 }
 
-/** Une fois par jour : les fiches des conversations archivées ou supprimées, confirmées une à une par l'application. */
-const faireLeMenage = async ($: EngineInterface, adresse: string, presentes: ReadonlySet<string>, cles: readonly string[], maintenant: number) => {
+/** Efface les fiches qui n'ont plus le droit d'être là, et oublie ce que le PC gardait des conversations archivées ou supprimées. */
+const faireLeMenage = async (
+  $: EngineInterface,
+  adresse: string,
+  de: { toutes: readonly Conversation[]; cachees: Cachees; estSur: boolean; cles: readonly string[]; maintenant: number },
+) => {
+  const { toutes, cachees, estSur, cles, maintenant } = de
+  const presentes = new Map(toutes.map(une => [une.id, une]))
+  const absentes = (ids: Iterable<string>) => [...ids].filter(id => !presentes.has(id) && !aVerifier.includes(id))
+  const ecrites = new Set(cles.flatMap(cle => /^ecrite:(local_.+)$/.exec(cle)?.[1] ?? []))
+  if (await faireLInventaire($, adresse, ecrites, maintenant)) aVerifier.unshift(...absentes(ecrites))
   const dernier = await $.store.get('veille:menage')
-  if (typeof dernier === 'number' && maintenant - dernier < MENAGE_MS) return
-  await $.store.set('veille:menage', maintenant)
-  const connues = new Set(cles.flatMap(cle => /^(?:fiche|ecrite|retenue):(local_.+)$/.exec(cle)?.[1] ?? []))
-  for (const id of [...connues].filter(une => !presentes.has(une)).slice(0, 20)) {
-    const { texte: lu, estErreur } = await appeler($, APPLICATION, 'get_session', { session_id: id })
-    const estPartie = estErreur ? /not found|no session|unknown session/i.test(lu) : lireConversation(lu)?.archivee === true
-    if (!estPartie) continue
-    if (cles.includes(`ecrite:${id}`) && !(await effacer($, adresse, `sessions/${id}`)).estEcrit) continue
-    await oublier($, id, ['ecrite', 'retenue', 'fiche'])
+  if (typeof dernier !== 'number' || maintenant - dernier >= MENAGE_MS) {
+    await $.store.set('veille:menage', maintenant)
+    aVerifier.push(...absentes(new Set(cles.flatMap(cle => /^(?:fiche|retenue):(local_.+)$/.exec(cle)?.[1] ?? []))))
+  }
+  const relues: Conversation[] = []
+  for (const id of aVerifier.splice(0, 5)) {
+    const lue = await lireUneAutre($, id)
+    if (lue !== undefined) relues.push(lue)
+  }
+
+  const marques = new Map<string, unknown>()
+  const estSansGroupe = (id: string) => (presentes.get(id) ?? relues.find(une => une.id === id))?.groupe === null
+  // La marque ne se lit que là où elle compte : une fiche nue peut rester sans groupe, une pleine non.
+  for (const id of ecrites) marques.set(id, estSansGroupe(id) ? await $.store.get(`ecrite:${id}`) : 'pleine')
+  const ecartees = estSur ? fichesAEffacer([...toutes, ...relues], cachees, marques) : [...ecrites]
+  const restees = new Set<string>()
+  for (const id of ecartees) {
+    if ((await effacer($, adresse, `sessions/${id}`)).estEcrit) await $.store.delete(`ecrite:${id}`)
+    else restees.add(id)
+  }
+  for (const { id, archivee } of relues) {
+    if (!archivee || restees.has(id)) continue
+    await $.store.delete(`retenue:${id}`)
+    await $.store.delete(`fiche:${id}`)
   }
 }
 
-/** Une session élue lit l'application au nom de toutes et écrit `app/etat` : une session arrêtée ne peut pas dire son état. */
-const veiller = async ($: EngineInterface) => {
+/** Les mères trop anciennes pour la liste, relues toutes les dix minutes. */
+const meres = new Map<string, { lue: Conversation; t: number }>()
+
+/** Ajoute les mères que la liste ne donne pas : ce qu'elles cachent l'est aussi. Mère illisible : sa fille redevient de groupe inconnu, donc pas montrée. */
+const avecLesMeres = async ($: EngineInterface, liste: readonly Conversation[], maintenant: number) => {
+  const toutes = [...liste]
+  for (let rang = 0; rang < toutes.length; rang += 1) {
+    const une = toutes[rang] as Conversation
+    const { parent } = une
+    if (parent === undefined || toutes.some(autre => autre.id === parent)) continue
+    const connue = meres.get(parent)
+    const lue = connue !== undefined && maintenant - connue.t < GROUPES_MS ? connue.lue : await lireUneAutre($, parent)
+    if (lue === undefined) {
+      const { groupe: _inconnu, ...floue } = une
+      toutes[rang] = floue
+      continue
+    }
+    if (lue !== connue?.lue) meres.set(parent, { lue, t: maintenant })
+    toutes.push(lue)
+  }
+
+  return toutes
+}
+
+/**
+ * Une session élue lit l'application au nom de toutes et écrit `app/etat` : une
+ * session arrêtée ne peut pas dire son état. `deForce` : une conversation vient
+ * d'être cachée, la page se corrige sans attendre le tour de veille. Rend ce
+ * qui a empêché d'écrire.
+ */
+const veiller = async ($: EngineInterface, deForce = false): Promise<string | undefined> => {
   const maintenant = await $.clock.now()
   const adresse = await adresseDeLaPage($)
-  if (adresse === undefined || (await read($, cadre)).estCloud) return
-  if (maintenant < auReposJusqua || maintenant - derniereVeille < VEILLE_MS) return
+  if (adresse === undefined || (await read($, cadre)).estCloud) return undefined
+  if (!deForce && (maintenant < auReposJusqua || maintenant - derniereVeille < VEILLE_MS)) return undefined
   derniereVeille = maintenant
   const id = await identifiant($)
-  if (id === undefined) return
+  if (id === undefined) return MUETTE
   const { value, version } = await $.store.get('veille:bail', { isVersioned: true })
-  const bail = prendreBail(value as Bail | undefined, id, maintenant)
+  const bail = prendreBail(deForce ? undefined : (value as Bail | undefined), id, maintenant)
   if (bail === undefined || !(await $.store.set('veille:bail', bail, { ifVersion: version })).isSet) {
     estVeilleur = false
-    return
+    // De force, c'est qu'une autre session vient de le prendre à l'instant : elle lira la liste des cachées toute neuve.
+    return deForce ? 'une autre conversation la met à jour' : undefined
   }
   if (!estVeilleur) {
     // Il prend la suite d'un autre : il repart de ce qui a été écrit, dates comprises.
@@ -449,33 +588,36 @@ const veiller = async ($: EngineInterface) => {
       auReposJusqua = maintenant + REPOS_MS
       await lacherLeBail($)
     }
-    return
+    return MUETTE
   }
   echecs = 0
   moi = soi
-  if (maintenant - groupesLus >= GROUPES_MS) {
-    groupesLus = maintenant
-    await relireLesGroupes($)
-  }
+  if (maintenant - groupesLus >= GROUPES_MS && (await relireLesGroupes($))) groupesLus = maintenant
   if (maintenant - jaugeLue >= JAUGE_MS) {
     jaugeLue = maintenant
     const lue = await appeler($, APPLICATION, 'get_usage', {})
     jauge = (lue.estErreur ? undefined : lireJaugeSemaine(lue.texte, maintenant)) ?? jauge
   }
-  const { cachees } = await lesCachees($)
-  if (cachees === undefined) return
+  // Lu avant de juger : ce qui change ensuite annule l'envoi.
+  const gardees = await empreinteDesGardees($)
+  const lues = await lesCachees($)
+  if (lues === undefined) return MUETTE
+  const { cachees, estSur } = lues
+  // Réglage douteux : une page déjà remplie se vide, une page jamais écrite le reste.
+  if (!estSur && avant === undefined) return refusDesCachees(lues.inconnus)
 
-  const toutes = [soi, ...liste.filter(une => une.id !== soi.id)]
+  const toutes = await avecLesMeres($, [soi, ...liste.filter(une => une.id !== soi.id)], maintenant)
   if (soi.creee !== undefined) creations[soi.id] ??= soi.creee
   const cles = await $.store.keys()
-  const avecPrefixe = (prefixe: string) => cles.filter(cle => cle.startsWith(prefixe)).map(cle => cle.slice(prefixe.length))
+  const retenues = new Set(cles.filter(cle => cle.startsWith('retenue:')).map(cle => cle.slice('retenue:'.length)))
   const composer = () =>
     composerEtat(toutes, {
       groupes,
       cachees,
-      retenues: new Set(avecPrefixe('retenue:')),
+      retenues,
       creations,
       maintenant,
+      enDoute: !estSur,
       ...(avant !== undefined && { avant }),
       ...(jauge !== undefined && { jauge }),
     })
@@ -483,26 +625,30 @@ const veiller = async ($: EngineInterface) => {
   // La liste ne donne pas la date de création : elle se lit une fois par conversation, quelques-unes par passage.
   const sansDate = etat.sessions.filter(une => une.creee === undefined).slice(0, 4)
   if (sansDate.length > 0) {
-    for (const une of sansDate) {
-      const lue = await appeler($, APPLICATION, 'get_session', { session_id: une.id })
-      creations[une.id] = (lue.estErreur ? undefined : lireConversation(lue.texte)?.creee) ?? une.depuis
-    }
+    for (const une of sansDate) creations[une.id] = (await lireUneAutre($, une.id))?.creee ?? une.depuis
     await $.store.set('veille:creations', creations)
     etat = composer()
   }
   const aChange = !memeEtat(avant, etat)
+  let souci: string | undefined
   if (aChange || maintenant - dernierBattement >= MINUTE) {
-    const { estEcrit } = await ecrire($, adresse, 'app/etat', etat)
+    /** Un passage trop lent, dont le bail est échu ou repris, n'écrit pas un état périmé. */
+    const permis = async () =>
+      (await $.clock.now()) < bail.jusqua &&
+      ((await $.store.get('veille:bail')) as Bail | undefined)?.par === id &&
+      (await empreinteDesGardees($)) === gardees
+    const { estEcrit, detail } = await ecrire($, adresse, 'app/etat', etat, permis)
     if (estEcrit) {
       dernierBattement = maintenant
       avant = etat
       if (aChange) await $.store.set('veille:etat', etat)
+    } else {
+      souci = detail
     }
   }
-  for (const une of fichesAEffacer(toutes, cachees, avecPrefixe('ecrite:'))) {
-    if ((await effacer($, adresse, `sessions/${une}`)).estEcrit) await oublier($, une, ['ecrite'])
-  }
-  await faireLeMenage($, adresse, new Set(toutes.map(une => une.id)), cles, maintenant)
+  await faireLeMenage($, adresse, { toutes, cachees, estSur, cles, maintenant })
+
+  return souci
 }
 
 /** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */
@@ -554,46 +700,58 @@ const etatDuSuivi = async ($: EngineInterface) => {
   const adresse = await adresseDeLaPage($)
   if (adresse === undefined) return 'Aucune page réglée : donne son adresse au réglage `page` du plugin.'
   const bail = (await $.store.get('veille:bail')) as Bail | undefined
-  const { cachees, inconnus } = (await read($, cadre)).estCloud ? { cachees: undefined, inconnus: [] } : await lesCachees($)
+  const { estCloud } = await read($, cadre)
+  const lues = estCloud ? undefined : await lesCachees($)
 
   return [
     `Page : ${adresse}`,
     `Cette conversation : ${await mettreAJour($)}.`,
     `Lecture de l’application : ${bail === undefined || bail.jusqua < (await $.clock.now()) ? 'personne en ce moment' : bail.par === (await identifiant($)) ? 'cette conversation' : 'une autre conversation'}.`,
-    cachees === undefined
-      ? `Cachées : ${refusDesCachees(inconnus)}.`
-      : `Cachées : ${cachees.groupes.length} groupe(s), ${cachees.conversations.length} conversation(s).`,
+    estCloud
+      ? 'Cachées : dans le cloud, seule `/suivi cacher` cache, et cette session seulement.'
+      : lues === undefined
+        ? `Cachées : ${MUETTE}.`
+        : lues.estSur
+          ? `Cachées : ${lues.cachees.groupes.length} groupe(s), ${lues.cachees.conversations.length} conversation(s).`
+          : `Cachées : ${refusDesCachees(lues.inconnus)}.`,
   ].join('\n')
 }
 
 /** `/suivi cacher`, `cacher groupe`, `montrer` : ce que le propriétaire garde sur son PC. */
 const reglerLesCachees = async ($: EngineInterface, ordre: string): Promise<string> => {
-  moi = (await seLire($)) ?? moi
-  if (moi === undefined) return 'L’application ne répond pas : rien n’a changé.'
-  const { id, groupe } = moi
-  const gardees = { groupes: [], conversations: [], ...((await $.store.get('cachees')) as Partial<Cachees> | undefined) } as Cachees
+  const { estCloud } = await read($, cadre)
+  const soi = estCloud ? undefined : await seLire($)
+  const id = soi?.id ?? (await identifiant($))
+  const groupe = soi?.groupe
+  // Le groupe se lit maintenant ou pas du tout : le dernier connu n'est peut-être plus le sien.
+  if (id === undefined || (soi === undefined && !estCloud && ordre !== 'cacher')) return 'L’application ne répond pas : rien n’a changé.'
+  if (ordre === 'cacher groupe' && groupe == null) return 'Cette conversation n’est dans aucun groupe : `/suivi cacher` la cache seule.'
+  const gardees: Gardees = { groupes: [], conversations: [], ...((await $.store.get('cachees')) as Partial<Gardees> | undefined) }
   const sans = (liste: readonly string[], un: string | undefined) => liste.filter(autre => autre !== un)
+  const suite: Gardees =
+    ordre === 'montrer'
+      ? { groupes: sans(gardees.groupes, groupe?.id), conversations: sans(gardees.conversations, id) }
+      : ordre === 'cacher'
+        ? { ...gardees, conversations: [...sans(gardees.conversations, id), id] }
+        : { ...gardees, groupes: [...sans(gardees.groupes, groupe?.id), ...(groupe == null ? [] : [groupe.id])] }
+  await $.store.set('cachees', suite)
   dernierBrut = ''
-  derniereVeille = -Infinity
-  if (ordre === 'montrer') {
-    await $.store.set('cachees', { groupes: sans(gardees.groupes, groupe?.id), conversations: sans(gardees.conversations, id) })
-    const { cachees } = await lesCachees($)
-
-    return cachees !== undefined && estCachee(moi, cachees)
-      ? 'Toujours cachée : le réglage `caches` du plugin la nomme, elle ou son groupe.'
-      : 'Cette conversation s’affiche de nouveau dans la page.'
-  }
-  if (ordre === 'cacher groupe') {
-    if (groupe == null) return 'Cette conversation n’est dans aucun groupe : `/suivi cacher` la cache seule.'
-    await $.store.set('cachees', { ...gardees, groupes: [...sans(gardees.groupes, groupe.id), groupe.id] })
-  } else {
-    await $.store.set('cachees', { ...gardees, conversations: [...sans(gardees.conversations, id), id] })
-  }
   const adresse = await adresseDeLaPage($)
-  if (adresse !== undefined && (await effacer($, adresse, `sessions/${id}`)).estEcrit) await oublier($, id, ['ecrite'])
-  dernierEnvoi = ''
+  if (ordre !== 'montrer' && adresse !== undefined) {
+    // La fiche d'abord, puis toute la page : la ligne et les autres fiches du groupe partent avec elle.
+    if ((await effacer($, adresse, `sessions/${id}`)).estEcrit) await $.store.delete(`ecrite:${id}`)
+    dernierEnvoi = ''
+  }
+  const souci = await veiller($, true)
+  const encore = souci === undefined ? '' : ` La page n’est pas encore corrigée (${souci}) : nouvel essai dans quelques secondes.`
+  if (ordre === 'cacher groupe') return `Tout ce groupe est caché de la page.${encore}`
+  if (ordre === 'cacher') return `Cette conversation est cachée de la page.${encore}`
+  const lues = soi === undefined ? undefined : await lesCachees($)
+  if (soi !== undefined && lues !== undefined && (await estInterdite($, soi, lues.cachees))) {
+    return 'Toujours cachée : le réglage `caches` du plugin la nomme, elle, son groupe, ou la conversation qui l’a lancée.'
+  }
 
-  return ordre === 'cacher groupe' ? 'Tout ce groupe est caché de la page.' : 'Cette conversation est cachée de la page.'
+  return `Cette conversation s’affiche de nouveau dans la page${suite.groupes.length < gardees.groupes.length ? ', avec tout son groupe' : ''}.`
 }
 
 /** Un travail programmé : une date ISO avec son fuseau, sinon elle serait lue à l'heure de la machine. */

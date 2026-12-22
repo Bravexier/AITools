@@ -100,6 +100,11 @@ export type Jauge = {
   t: number
 }
 
+/** Une demande telle qu'elle sort du PC : sans le dossier du dépôt ni le fichier des compteurs. */
+export type DemandeMontree = Omit<Demande, 'depot' | 'sousTaches'> & {
+  sousTaches: (Omit<SousTache, 'compteur'> & { compteur?: { libelle: string; valeur?: number; total?: number } })[]
+}
+
 /** Une étape de la liste que l'application demande à chaque session ; début et fin mesurés par le mod. */
 export type Etape = { titre: string; etat: 'faite' | 'en_cours' | 'programmee'; debut?: number; fin?: number }
 
@@ -171,8 +176,11 @@ export type Conversation = {
   parent?: string
 }
 
-/** Ce qui ne sort jamais du PC : identifiants de groupes et de conversations. */
-export type Cachees = { groupes: string[]; conversations: string[] }
+/** Ce que `/suivi cacher` garde : des identifiants de groupes et de conversations. */
+export type Gardees = { groupes: string[]; conversations: string[] }
+
+/** Ce qui ne sort jamais du PC. `noms` : les groupes que le réglage nomme, pour reconnaître aussi un groupe recréé. */
+export type Cachees = Gardees & { noms: string[] }
 
 /** Le veilleur : la session qui lit l'application au nom de toutes, jusqu'à `jusqua`. */
 export type Bail = { par: string; jusqua: number }
@@ -189,6 +197,7 @@ export type Ligne = {
   /** Absents d'une conversation que le propriétaire n'a pas rangée dans un groupe. */
   titre?: string
   groupe?: string
+  /** La conversation qui l'a lancée, seulement si elle est dans la page elle aussi. */
   parent?: string
 }
 
@@ -197,7 +206,9 @@ export type EtatApplication = {
   forme: 2
   /** Battement : la page se méfie d'un état trop vieux. */
   vuLe: number
-  /** Groupes visibles, dans l'ordre de la barre latérale. */
+  /** Vrai quand le réglage `caches` est vide ou nomme un groupe inconnu : dans le doute, rien n'est montré. */
+  enDoute?: true
+  /** Groupes des conversations montrées, dans l'ordre de la barre latérale. */
   groupes: string[]
   /** Conversations visibles au repos : comptées, jamais nommées. */
   auRepos: number
@@ -211,7 +222,7 @@ export type Fiche = {
   source: 'app' | 'cloud'
   chef?: string
   principal: Principal
-  demande?: Demande
+  demande?: DemandeMontree
   liste?: Liste
   attente?: Signal
   blocage?: Signal

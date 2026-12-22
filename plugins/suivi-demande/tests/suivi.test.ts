@@ -2,9 +2,8 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { EtatApplication, Fiche } from '../types'
-import { avancer, COFFRE, conversation, demarrer, DEPART, dit, monde, OUTIL, PAGE, PLAN, tour } from './monde'
+import { avancer, COFFRE, conversation, demarrer, DEPART, dit, monde, OUTIL, PAGE, PATIENCE, PLAN, REGLE, tour } from './monde'
 
-const REGLE = { options: { page: PAGE, caches: 'coffre' } }
 const MA_FICHE = 'sessions/local_moi'
 const COMMANDE = { command: 'suivi', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
 const DEMANDE = {
@@ -56,7 +55,7 @@ for (const [cas, options] of [
   ['avec ce réglage vide', { page: PAGE, caches: ' ' }],
   ['avec un groupe caché que l’application ne connaît pas', { page: PAGE, caches: 'Introuvable' }],
 ] as const) {
-  test(`${cas}, rien ne sort du PC`, { options }, async ($, on) => {
+  test(`${cas}, rien ne sort du PC`, { ...PATIENCE, options }, async ($, on) => {
     const un = monde(on, { autres: () => [conversation('local_b')] })
     await demarrer($)
     await tour($, 't1', { pendant: () => planifier($) })
@@ -78,7 +77,7 @@ test('l’application ne répond pas : rien n’est écrit, puis tout reprend', 
   expect(application(un).sessions).toHaveLength(1)
 })
 
-test('une conversation cachée ne laisse aucune trace dans la base, ni sous son nom de groupe ni par son identifiant', { options: { page: PAGE, caches: 'coffre, local_secrete' } }, async ($, on) => {
+test('une conversation cachée ne laisse aucune trace dans la base, ni sous son nom de groupe ni par son identifiant', { ...PATIENCE, options: { page: PAGE, caches: 'coffre, local_secrete' } }, async ($, on) => {
   const un = monde(on, {
     autres: () => [
       conversation('local_comptes', { title: 'Mes comptes', group: COFFRE }),
@@ -383,7 +382,9 @@ test('/suivi donne la page et ce qui se passe ; cacher, montrer et clore agissen
 
   const cache = await $.command.run({ ...COMMANDE, args: 'cacher' })
   expect(cache.text).toMatch(/cachée de la page/)
+  // Tout de suite, sans attendre le tour de veille : la fiche et la ligne.
   expect(fiche(un)).toBeUndefined()
+  expect(application(un).sessions).toEqual([])
   await avancer(un.temps, 15_000)
   expect(fiche(un)).toBeUndefined()
   expect(application(un).sessions).toEqual([])
@@ -399,7 +400,7 @@ test('/suivi donne la page et ce qui se passe ; cacher, montrer et clore agissen
   expect((await $.command.run({ ...COMMANDE, args: 'clore' })).text).toMatch(/rien à clore/)
 })
 
-test('/suivi dit pourquoi rien ne s’écrit', { options: { page: PAGE, caches: 'Introuvable' } }, async ($, on) => {
+test('/suivi dit pourquoi rien ne s’écrit', { ...PATIENCE, options: { page: PAGE, caches: 'Introuvable' } }, async ($, on) => {
   monde(on)
   await demarrer($)
   const lu = await $.command.run({ ...COMMANDE, args: '' })

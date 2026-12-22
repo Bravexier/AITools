@@ -1,4 +1,4 @@
-import type { Bail, Cachees, Conversation, EtatApp, EtatApplication, Groupe, JaugeSemaine, Ligne } from '../types'
+import type { Bail, Cachees, Conversation, EtatApp, EtatApplication, Gardees, Groupe, JaugeSemaine, Ligne } from '../types'
 
 import { couper, texte } from './outils'
 
@@ -79,40 +79,58 @@ export const lireGroupes = (contenu: string): Groupe[] | undefined => {
 
 const memeNom = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0
 
+/** Les identifiants qu'a eus chaque groupe nommé dans `caches` : renommé depuis, il reste caché. */
+export type Noms = Record<string, string[]>
+
 /**
  * Ce qui ne sort jamais du PC : le réglage `caches` (noms de groupes, ou
  * identifiants `cg-…` et `local_…`, séparés par des virgules) et ce que la
- * commande `/suivi cacher` a gardé. Rien si le réglage est vide, ou s'il nomme
- * un groupe inconnu : dans le doute, on n'écrit pas. Le moteur rend un texte
- * vide pour un réglage jamais donné, d'où le mot « aucun ».
+ * commande `/suivi cacher` a gardé. `estSur` est faux si le réglage est vide,
+ * ou s'il nomme un groupe jamais vu : dans le doute, la page ne montre rien.
+ * Le moteur rend un texte vide pour un réglage jamais donné, d'où « aucun ».
  */
-export const lireCaches = (
-  reglage: unknown,
-  gardees: Partial<Cachees> | undefined,
-  groupes: readonly Groupe[],
-): { cachees?: Cachees; inconnus: string[] } => {
-  if (texte(reglage) === undefined) return { inconnus: [] }
-  const cachees: Cachees = { groupes: [...(gardees?.groupes ?? [])], conversations: [...(gardees?.conversations ?? [])] }
+export const lireCaches = (reglage: unknown, gardees: Partial<Gardees> | undefined, groupes: readonly Groupe[], connus: Noms = {}) => {
+  const cachees: Cachees = { groupes: [...(gardees?.groupes ?? [])], conversations: [...(gardees?.conversations ?? [])], noms: [] }
   const inconnus: string[] = []
-  for (const mot of String(reglage).split(',').map(un => un.trim()).filter(un => un !== '' && !memeNom(un, 'aucun'))) {
+  const noms: Noms = { ...connus }
+  const mots = (texte(reglage) ?? '').split(',').map(un => un.trim()).filter(un => un !== '')
+  for (const mot of mots.filter(un => !memeNom(un, 'aucun'))) {
     if (mot.startsWith('local_')) cachees.conversations.push(mot)
     else if (mot.startsWith('cg-')) cachees.groupes.push(mot)
     else {
-      const trouve = groupes.find(un => memeNom(un.nom, mot))
-      if (trouve === undefined) inconnus.push(mot)
-      else cachees.groupes.push(trouve.id)
+      const cle = mot.toLocaleLowerCase()
+      const ids = [...new Set([...(connus[cle] ?? []), ...groupes.filter(un => memeNom(un.nom, mot)).map(un => un.id)])]
+      cachees.noms.push(mot)
+      cachees.groupes.push(...ids)
+      if (ids.length === 0) inconnus.push(mot)
+      else noms[cle] = ids
     }
   }
 
-  return inconnus.length > 0 ? { inconnus } : { cachees, inconnus }
+  return { cachees, estSur: mots.length > 0 && inconnus.length === 0, inconnus, noms }
 }
 
-/** Un groupe encore inconnu compte comme caché : on ne sait pas ce qu'on montrerait. */
-export const estCachee = (une: Conversation, cachees: Cachees): boolean =>
-  une.groupe === undefined ||
-  cachees.conversations.includes(une.id) ||
-  (une.parent !== undefined && cachees.conversations.includes(une.parent)) ||
-  (une.groupe !== null && cachees.groupes.includes(une.groupe.id))
+/** Cachée pour elle-même : son identifiant, son groupe, ou un groupe du même nom. */
+export const estCachee = (une: Conversation, cachees: Cachees): boolean => {
+  const { id, groupe } = une
+
+  return (
+    cachees.conversations.includes(id) ||
+    (groupe != null && (cachees.groupes.includes(groupe.id) || cachees.noms.some(nom => memeNom(nom, groupe.nom))))
+  )
+}
+
+/** Les conversations cachées, et celles qu'elles ont lancées, de proche en proche. */
+export const lesInterdites = (liste: readonly Conversation[], cachees: Cachees): Set<string> => {
+  const interdites = new Set([...cachees.conversations, ...liste.filter(une => estCachee(une, cachees)).map(une => une.id)])
+  let taille: number
+  do {
+    taille = interdites.size
+    for (const { id, parent } of liste) if (parent !== undefined && interdites.has(parent)) interdites.add(id)
+  } while (interdites.size > taille)
+
+  return interdites
+}
 
 /** Le document `app/etat` : une ligne par conversation à montrer, un simple compte pour celles au repos. */
 export const composerEtat = (
@@ -126,12 +144,15 @@ export const composerEtat = (
     creations?: Readonly<Record<string, number>>
     avant?: EtatApplication
     jauge?: JaugeSemaine
+    enDoute?: boolean
     maintenant: number
   },
 ): EtatApplication => {
   let auRepos = 0
-  const sessions = liste.flatMap((une): Ligne[] => {
-    if (une.archivee || estCachee(une, de.cachees)) return []
+  const interdites = lesInterdites(liste, de.cachees)
+  const lignes = (de.enDoute === true ? [] : liste).flatMap((une): Ligne[] => {
+    // Un groupe pas encore connu compte comme caché : on ne sait pas ce qu'on montrerait.
+    if (une.archivee || une.groupe === undefined || interdites.has(une.id)) return []
     const ancienne = de.avant?.sessions.find(autre => autre.id === une.id)
     const etat = une.etat ?? ancienne?.etat ?? 'idle'
     if (etat === 'idle' && !de.retenues.has(une.id)) {
@@ -148,16 +169,19 @@ export const composerEtat = (
         vivante: une.vivante,
         ...(creee !== undefined && { creee }),
         // Sans groupe, ni titre ni parent : la conversation finira peut-être dans un groupe caché.
-        ...(une.groupe != null && { groupe: une.groupe.nom, ...(une.titre !== undefined && { titre: une.titre }) }),
-        ...(une.groupe != null && une.parent !== undefined && { parent: une.parent }),
+        ...(une.groupe !== null && { groupe: une.groupe.nom, ...(une.titre !== undefined && { titre: une.titre }) }),
+        ...(une.groupe !== null && une.parent !== undefined && { parent: une.parent }),
       },
     ]
   })
+  const nommees = new Set(lignes.filter(une => une.groupe !== undefined).map(une => une.id))
+  const sessions = lignes.map(({ parent, ...une }): Ligne => (parent !== undefined && nommees.has(parent) ? { ...une, parent } : une))
 
   return {
     forme: 2,
     vuLe: de.maintenant,
-    groupes: de.groupes.filter(un => !de.cachees.groupes.includes(un.id)).map(un => un.nom),
+    ...(de.enDoute === true && { enDoute: true as const }),
+    groupes: de.groupes.filter(un => sessions.some(une => une.groupe === un.nom)).map(un => un.nom),
     auRepos,
     sessions,
     ...(de.jauge !== undefined && { jauge: de.jauge }),
@@ -168,14 +192,16 @@ export const composerEtat = (
 export const memeEtat = (a: EtatApplication | undefined, b: EtatApplication) =>
   a !== undefined && JSON.stringify({ ...a, vuLe: 0, jauge: { ...a.jauge, luLe: 0 } }) === JSON.stringify({ ...b, vuLe: 0, jauge: { ...b.jauge, luLe: 0 } })
 
-/** Les fiches écrites qui doivent partir : conversations cachées ou archivées. Une absente de la liste est à confirmer, jamais effacée ici. */
-export const fichesAEffacer = (liste: readonly Conversation[], cachees: Cachees, ecrites: readonly string[]): string[] => {
-  const interdites = new Set([
-    ...cachees.conversations,
-    ...liste.filter(une => une.archivee || (une.groupe !== undefined && estCachee(une, cachees))).map(une => une.id),
-  ])
+/**
+ * Les fiches écrites qui doivent partir : conversation cachée, archivée, ou
+ * sortie de son groupe alors que sa fiche n'est pas « nue » (sans titre, plan
+ * ni équipe). Une absente de la liste est à confirmer, jamais effacée ici.
+ */
+export const fichesAEffacer = (liste: readonly Conversation[], cachees: Cachees, ecrites: ReadonlyMap<string, unknown>): string[] => {
+  const interdites = lesInterdites(liste, cachees)
+  const finies = new Set(liste.filter(une => une.archivee || (une.groupe === null && ecrites.get(une.id) !== 'nue')).map(une => une.id))
 
-  return ecrites.filter(id => id.startsWith('local_') && interdites.has(id))
+  return [...ecrites.keys()].filter(id => id.startsWith('local_') && (interdites.has(id) || finies.has(id)))
 }
 
 /** La limite de la semaine, tous modèles, dans la réponse de `get_usage`. */

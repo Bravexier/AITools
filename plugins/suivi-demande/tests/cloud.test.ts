@@ -5,9 +5,8 @@ import type { Fiche } from '../types'
 import { DELAI_OUTIL_MS } from '../hooks/base'
 import { consigne } from '../hooks/consigne'
 import { installationDe } from '../hooks/demande'
-import { avancer, demarrer, DEPART, dit, monde, OUTIL, PAGE, REGLAGES, tour } from './monde'
+import { avancer, demarrer, DEPART, dit, monde, OUTIL, PATIENCE, REGLAGES, REGLE, tour } from './monde'
 
-const REGLE = { options: { page: PAGE, caches: 'coffre' } }
 const DEMANDE = {
   tool: OUTIL,
   nouvelle: true,
@@ -23,7 +22,7 @@ const enCloud = (un: LeMonde) => un.doc('sessions/cloud_moteur-1') as unknown as
 const surPc = (un: LeMonde) => un.doc('sessions/local_moi') as unknown as Fiche
 const suivre = ($: Engine, plus: Record<string, unknown>) => $.tool.call({ tool: OUTIL, ...plus } as never)
 
-test('en cloud, la session écrit elle-même son titre et son état ; la fusion clôt la demande', async ($, on) => {
+test('en cloud, la session écrit elle-même son titre et son état ; la fusion clôt la demande', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true })
   await demarrer($)
   await suivre($, { ...DEMANDE, branche: 'feature/panneau', phase: 'ci', pr: 7, ci: 'en_cours' })
@@ -54,7 +53,7 @@ test('en cloud, la session écrit elle-même son titre et son état ; la fusion 
   expect(un.fois('app/etat')).toBe(0)
 })
 
-test('en cloud, un battement par minute de travail, aucun au repos', async ($, on) => {
+test('en cloud, un battement par minute de travail, aucun au repos', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true })
   await demarrer($)
   await $.turn.start({ text: 'continue', turnId: 't1' })
@@ -68,7 +67,7 @@ test('en cloud, un battement par minute de travail, aucun au repos', async ($, o
   expect(un.ecritures.length).toBe(apres)
 })
 
-test('en cloud sans adresse de page, rien ne s’écrit et la réponse le dit', async ($, on) => {
+test('en cloud sans adresse de page, rien ne s’écrit et la réponse le dit', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true, env: { SUIVI_PAGE: '' } })
   await demarrer($)
   expect(dit(await suivre($, DEMANDE))).toMatch(/page : aucune page réglée/)
@@ -84,7 +83,7 @@ test('sur le PC, ni GitHub ni installation', REGLE, async ($, on) => {
   for (const cle of ['github', 'etapes', 'installation']) expect(cle in surPc(un)).toBe(false)
 })
 
-test('les réglages suivent le dépôt de la demande, pas le dossier de la session', async ($, on) => {
+test('les réglages suivent le dépôt de la demande, pas le dossier de la session', PATIENCE, async ($, on) => {
   let servie = '0.5.44'
   const un = monde(on, { estCloud: true, reglages: REGLAGES, depot: '/home/user/site', servie: () => servie })
   await demarrer($)
@@ -104,7 +103,7 @@ test('les réglages suivent le dépôt de la demande, pas le dossier de la sessi
   expect(enCloud(un).demande).toBeUndefined()
 })
 
-test('une PR ouverte dans un dépôt voisin fait lire ses réglages', async ($, on) => {
+test('une PR ouverte dans un dépôt voisin fait lire ses réglages', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true, reglages: REGLAGES, depot: '/home/user/site' })
   on('tool.call', { tool: 'mcp__github__create_pull_request' }, () => {
     const lien = 'https://github.com/o/Site/pull/9'
@@ -119,7 +118,7 @@ test('une PR ouverte dans un dépôt voisin fait lire ses réglages', async ($, 
   expect(enCloud(un).installation).toBe('Site de dev')
 })
 
-test('un dépôt qui règle son site : la fusion ouvre l’installation, la version cible la clôt', async ($, on) => {
+test('un dépôt qui règle son site : la fusion ouvre l’installation, la version cible la clôt', PATIENCE, async ($, on) => {
   let servie = '0.5.37'
   const un = monde(on, { estCloud: true, reglages: REGLAGES, servie: () => servie })
   await demarrer($)
@@ -235,14 +234,14 @@ test('un document déjà écrit par une session précédente : sa version se rel
   expect(un.appels.filter(une => une === 'db_get')).toHaveLength(1)
 })
 
-test('sans le serveur MCP, la page s’écrit par l’outil intégré', async ($, on) => {
+test('sans le serveur MCP, la page s’écrit par l’outil intégré', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true, mcp: 'absent', sansArtifactData: false, base: { 'sessions/cloud_moteur-1': { version: 4, data: {} } } })
   await demarrer($)
   expect(dit(await suivre($, DEMANDE))).toMatch(/page : à jour/)
   expect(un.ecritures.at(-1)).toMatchObject({ voie: 'artifact', chemin: 'sessions/cloud_moteur-1', ifVersion: 4 })
 })
 
-test('quand aucune voie n’écrit, le refus de chacune remonte entier', async ($, on) => {
+test('quand aucune voie n’écrit, le refus de chacune remonte entier', PATIENCE, async ($, on) => {
   monde(on, { estCloud: true, mcp: { refus: `${'x'.repeat(900)} FIN-DU-REFUS` } })
   await demarrer($)
   const reponse = await suivre($, DEMANDE)
@@ -250,7 +249,7 @@ test('quand aucune voie n’écrit, le refus de chacune remonte entier', async (
   expect(dit(reponse)).toMatch(/non écrit : claude-artifacts : .*x{900} FIN-DU-REFUS.* \| ArtifactData : .+/)
 })
 
-test('un serveur qui ne répond jamais ne bloque pas les écritures suivantes', async ($, on) => {
+test('un serveur qui ne répond jamais ne bloque pas les écritures suivantes', PATIENCE, async ($, on) => {
   // Session du 2026-12-20 : « envoi déjà en cours » est resté vrai, plus rien n'était écrit.
   const un = monde(on, { estCloud: true, mcp: 'muet' })
   await demarrer($)

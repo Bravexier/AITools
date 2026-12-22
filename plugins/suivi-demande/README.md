@@ -3,7 +3,7 @@
 Montre dans **une seule page** toutes les conversations Claude Code en cours et leurs équipes d'agents : qui travaille, ce qui vous attend, ce qui est à lire. La page se remplit seule, sans jeton ni rappel aux sessions.
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
-- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton qui ouvre la conversation dans l'application.
+- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation.
 - **Vue 3D** : les mêmes tâches en estrades. Elle ne se charge qu'au premier clic.
 
 | Couleur | Sens |
@@ -18,7 +18,13 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
 
 ## Installer
 
-1. Installer le plugin : voir le [README du dépôt](../../README.md), avec `suivi-demande` pour nom.
+1. Installer le plugin, dans une conversation Claude Code :
+
+   ```text
+   /plugin install suivi-demande --marketplace Bravexier/AITools
+   ```
+
+   Pour les sessions cloud, voir le [README du dépôt](../../README.md).
 2. Créer la page : un Artifact fait des fichiers de `page/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `db` et une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
 3. Régler le plugin, dans ses options ou dans `~/.claude/settings.json` :
 
@@ -36,9 +42,16 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
 ```
 
 - `page` : l'adresse de la page. Vide : rien n'est écrit.
-- `caches` : ce qui ne doit jamais sortir de l'ordinateur, noms ou identifiants de groupes et identifiants de conversations, séparés par des virgules. S'il n'y a rien à cacher, écrire `aucun`. **Vide, ou avec un nom de groupe inconnu : rien n'est écrit.**
+- `caches` : ce qui ne doit jamais sortir de l'ordinateur, noms ou identifiants de groupes et identifiants de conversations, séparés par des virgules. S'il n'y a rien à cacher, écrire `aucun`. **Vide, ou avec un nom de groupe inconnu : rien n'est écrit, et une page déjà remplie se vide.**
 
 Une conversation prend le plugin à son démarrage. Avant cela, la page montre son titre et son état, mais dit « Plan et équipe non reçus ».
+
+## Ce qui reste caché
+
+- Un groupe nommé dans `caches` le reste s'il est renommé, ou recréé sous le même nom.
+- Une conversation lancée par une conversation cachée l'est aussi, même rangée ailleurs.
+- Dans le doute (application muette, groupe pas encore connu), la conversation n'est pas montrée.
+- Une conversation ouverte peut garder l'ancien réglage : après avoir changé `caches`, redémarrer celles qui le sont. Pour cacher sans attendre, `/suivi cacher groupe` vaut aussitôt pour toutes.
 
 ## Ce qui sort de l'ordinateur
 
@@ -48,7 +61,7 @@ Vers la page, que vous seul pouvez ouvrir :
 - pour une conversation dans un groupe : son plan, sa question en attente, le type et la mission de ses agents ;
 - le nombre de conversations au repos et la limite de la semaine.
 
-Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges, un chemin de l'ordinateur.
+Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
 
 | Commande | Effet |
 | --- | --- |
@@ -63,7 +76,7 @@ Jamais : une conversation cachée, le titre ou le contenu d'une conversation san
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
-- **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée.
+- **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
 
@@ -124,7 +137,10 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 
 ## Limites
 
-- Le bouton « Ouvrir la conversation » suit un lien `claude://` : il ouvre l'application de l'ordinateur, pas celle du téléphone, où la page donne le titre à chercher.
+- Rejoindre une conversation dépend de l'endroit où la page est ouverte :
+  - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
+  - dans l'application, qui n'ouvre pas une conversation à la demande d'une page, « Chercher la conversation » copie son titre et ouvre la recherche ;
+  - sur un téléphone, la page donne le titre à chercher.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
 - Il faut le moteur de l'application de bureau (essayé avec la 2.1.354). Le `claude` de terminal 2.1.309 ne charge pas le plugin.

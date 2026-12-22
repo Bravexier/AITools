@@ -19,7 +19,7 @@ const T = 1_000_000_000
 const JARDIN = { id: 'cg-jardin', nom: 'Jardin' }
 const COFFRE = { id: 'cg-coffre', nom: 'Coffre' }
 const GROUPES = [JARDIN, COFFRE]
-const CACHEES = { groupes: [COFFRE.id], conversations: ['local_secrete'] }
+const CACHEES = { groupes: [COFFRE.id], conversations: ['local_secrete'], noms: [] }
 const RIEN = new Set<string>()
 
 const conversation = (id: string, plus: Partial<Conversation> = {}): Conversation => ({
@@ -122,27 +122,66 @@ test('la date de création vient de la conversation, ou de ce qui est déjà con
 })
 
 test('le réglage des cachées : absent, vide, par nom, par identifiant, inconnu', () => {
-  expect(lireCaches(undefined, { groupes: [COFFRE.id], conversations: [] }, GROUPES)).toEqual({ inconnus: [] })
-  expect(lireCaches('', undefined, GROUPES)).toEqual({ inconnus: [] })
-  expect(lireCaches('Aucun', undefined, GROUPES).cachees).toEqual({ groupes: [], conversations: [] })
-  expect(lireCaches(' coffre , local_x', { groupes: [], conversations: ['local_y'] }, GROUPES).cachees).toEqual({
-    groupes: [COFFRE.id],
-    conversations: ['local_y', 'local_x'],
+  const gardees = { groupes: [COFFRE.id], conversations: ['local_y'] }
+  // Rien de réglé, rien n'est sûr ; ce que la commande a caché reste caché.
+  for (const rien of [undefined, '', '  ', ' , ,']) {
+    expect(lireCaches(rien, gardees, GROUPES)).toMatchObject({ estSur: false, inconnus: [], cachees: { ...gardees, noms: [] } })
+  }
+  expect(lireCaches('Aucun', undefined, GROUPES)).toMatchObject({ estSur: true, cachees: { groupes: [], conversations: [], noms: [] } })
+  expect(lireCaches(' coffre , local_x', { groupes: [], conversations: ['local_y'] }, GROUPES)).toMatchObject({
+    estSur: true,
+    cachees: { groupes: [COFFRE.id], conversations: ['local_y', 'local_x'], noms: ['coffre'] },
   })
-  // Renommé : l'identifiant suffit.
-  expect(estCachee(conversation('a', { groupe: { id: COFFRE.id, nom: 'Autre nom' } }), lireCaches(COFFRE.id, undefined, [])?.cachees ?? { groupes: [], conversations: [] })).toBe(true)
-  expect(lireCaches('Coffre, Grenier', undefined, GROUPES)).toEqual({ inconnus: ['Grenier'] })
+  expect(lireCaches('Coffre, Grenier', undefined, GROUPES)).toMatchObject({ estSur: false, inconnus: ['Grenier'], cachees: { groupes: [COFFRE.id] } })
 })
 
-test('les fiches à effacer : cachées ou archivées, jamais une absente ni une session cloud', () => {
+test('un groupe nommé reste caché une fois renommé, et un groupe recréé sous ce nom l’est aussi', () => {
+  const { noms } = lireCaches('Coffre', undefined, GROUPES)
+  const renomme = { id: COFFRE.id, nom: 'Épargne' }
+  const apres = lireCaches('Coffre', undefined, [JARDIN, renomme], noms)
+  expect(apres.estSur).toBe(true)
+  expect(estCachee(conversation('a', { groupe: renomme }), apres.cachees)).toBe(true)
+  // Recréé : son nouvel identifiant n'est encore connu de personne.
+  expect(estCachee(conversation('a', { groupe: { id: 'cg-neuf', nom: 'COFFRE' } }), apres.cachees)).toBe(true)
+  expect(estCachee(conversation('a'), apres.cachees)).toBe(false)
+  // Deux groupes du même nom : les deux.
+  const jumeau = { id: 'cg-jumeau', nom: 'coffre' }
+  expect(lireCaches('Coffre', undefined, [...GROUPES, jumeau]).cachees.groupes).toEqual([COFFRE.id, jumeau.id])
+})
+
+test('ce qu’une conversation cachée a lancé l’est aussi, même rangé ailleurs ; aucune ligne ne la désigne', () => {
+  const liste = [
+    conversation('local_mere', { groupe: COFFRE }),
+    conversation('local_fille', { parent: 'local_mere' }),
+    conversation('local_petite', { parent: 'local_fille' }),
+    conversation('local_vue'),
+    conversation('local_suite', { parent: 'local_vue' }),
+    conversation('local_autre', { parent: 'local_inconnue' }),
+  ]
+  const { sessions } = composer(liste)
+  expect(sessions.map(une => [une.id, une.parent])).toEqual([['local_vue', undefined], ['local_suite', 'local_vue'], ['local_autre', undefined]])
+  expect(/mere|inconnue/.test(JSON.stringify(sessions))).toBe(false)
+})
+
+test('réglage douteux : la page ne montre plus rien, et le dit', () => {
+  const etat = composer([conversation('local_a'), conversation('local_b', { etat: 'idle' })], { enDoute: true })
+  expect(etat).toEqual({ forme: 2, vuLe: T, enDoute: true, groupes: [], auRepos: 0, sessions: [] })
+})
+
+test('les fiches à effacer : cachées, archivées, ou trop bavardes pour une conversation sans groupe ; jamais une absente ni une session cloud', () => {
   const liste = [
     conversation('local_vue'),
     conversation('local_comptes', { groupe: COFFRE }),
     conversation('local_vieille', { archivee: true }),
+    conversation('local_sortie', { groupe: null }),
+    conversation('local_nue', { groupe: null }),
     groupeInconnu(conversation('local_floue')),
   ]
-  const ecrites = ['local_vue', 'local_comptes', 'local_vieille', 'local_floue', 'local_absente', 'local_secrete', 'cloud_1']
-  expect(fichesAEffacer(liste, CACHEES, ecrites)).toEqual(['local_comptes', 'local_vieille', 'local_secrete'])
+  const ecrites = new Map<string, unknown>(
+    ['local_vue', 'local_comptes', 'local_vieille', 'local_sortie', 'local_floue', 'local_absente', 'local_secrete', 'cloud_1'].map(id => [id, 'pleine']),
+  )
+  ecrites.set('local_nue', 'nue')
+  expect(fichesAEffacer(liste, CACHEES, ecrites)).toEqual(['local_comptes', 'local_vieille', 'local_sortie', 'local_secrete'])
 })
 
 test('les groupes suivent la barre latérale, la limite de la semaine se lit', () => {

@@ -1,4 +1,4 @@
-import type { Agent, Cadre, Demande, Fiche, Principal, Suivi } from '../types'
+import type { Agent, Cadre, Demande, DemandeMontree, Fiche, Principal, Suivi } from '../types'
 
 import { etapesDe } from './demande'
 import { couper } from './outils'
@@ -20,10 +20,21 @@ export const aQuelqueChoseADire = ({ demande, liste, attente, blocage, coupure }
   estInachevee(liste) ||
   (demande?.sousTaches.some(une => une.etat !== 'faite') ?? false)
 
-const couperLaDemande = (demande: Demande): Demande => ({
+/** Le dossier du dépôt et le fichier d'un compteur ne regardent que la machine : ils n'en sortent pas. */
+const couperLaDemande = ({ depot: _depot, ...demande }: Demande): DemandeMontree => ({
   ...demande,
   but: couper(demande.but),
-  sousTaches: demande.sousTaches.slice(0, ETAPES_MAX).map(une => ({ ...une, titre: couper(une.titre) })),
+  sousTaches: demande.sousTaches.slice(0, ETAPES_MAX).map(({ compteur, ...une }) => ({
+    ...une,
+    titre: couper(une.titre),
+    ...(compteur !== undefined && {
+      compteur: {
+        libelle: compteur.libelle ?? compteur.cle,
+        ...(compteur.valeur !== undefined && { valeur: compteur.valeur }),
+        ...(compteur.total !== undefined && { total: compteur.total }),
+      },
+    }),
+  })),
 })
 
 /** Le document `sessions/<id>`. Allégé pour une conversation sans groupe : ni titre, ni plan, ni équipe. */
