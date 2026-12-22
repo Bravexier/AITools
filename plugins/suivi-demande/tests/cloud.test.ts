@@ -234,6 +234,25 @@ test('un document déjà écrit par une session précédente : sa version se rel
   expect(un.appels.filter(une => une === 'db_get')).toHaveLength(1)
 })
 
+test('une relecture sans réponse ne passe pas pour une fiche effacée : la cause se dit, puis l’écriture passe', REGLE, async ($, on) => {
+  let estCoupee = false
+  const un = monde(on, {
+    pendant: op => {
+      if (estCoupee && op === 'db_get') throw new Error('lecture coupée')
+    },
+  })
+  await demarrer($)
+  await suivre($, DEMANDE)
+  // Réécrite ailleurs entre-temps : la version tenue ici ne vaut plus rien.
+  un.base.set('sessions/local_moi', { version: 40, data: {} })
+  estCoupee = true
+  expect(dit(await suivre($, { attente: 'ton avis' }))).toMatch(/page : non écrit : claude-artifacts : /)
+  estCoupee = false
+  await avancer(un.temps, 15_000)
+  expect(un.ecritures.filter(une => une.chemin === 'sessions/local_moi').at(-1)).toMatchObject({ ifVersion: 40 })
+  expect(JSON.stringify(un.doc('sessions/local_moi'))).toContain('ton avis')
+})
+
 test('une session cloud relancée réécrit la fiche qu’elle avait laissée', PATIENCE, async ($, on) => {
   const un = monde(on, {
     estCloud: true,

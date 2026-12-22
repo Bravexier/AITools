@@ -98,11 +98,11 @@ export async function lister($: EngineInterface, adresse: string, collection: st
 /** La dernière version connue de chaque document : un document existant exige la sienne pour être réécrit. */
 const versions = new Map<string, number>()
 
-/** Une façon d'atteindre la base : `tenter` écrit par-dessus la version donnée, `relire` rend celle qui s'y trouve. */
+/** Une façon d'atteindre la base : `tenter` écrit par-dessus la version donnée, `relire` rend le document tel qu'il s'y trouve. */
 type Voie = {
   nom: string
   tenter: (version: number | undefined) => Promise<Reponse>
-  relire: () => Promise<number | undefined>
+  relire: () => Promise<Reponse>
 }
 
 const uneLigne = (dit: string) => dit.replace(/\s+/g, ' ').trim()
@@ -118,7 +118,7 @@ function parMcp($: EngineInterface, adresse: string, chemin: string, data: Donne
         slug,
         ops: [{ op: data === null ? 'delete' : 'set', path: chemin, ...(data !== null && { data }), ...(ifVersion !== undefined && { ifVersion }) }],
       }),
-    relire: async () => versionDans((await appeler($, SERVEUR, 'db_get', { slug, path: chemin })).texte),
+    relire: () => appeler($, SERVEUR, 'db_get', { slug, path: chemin }),
   }
 }
 
@@ -140,7 +140,7 @@ function parArtifact($: EngineInterface, adresse: string, chemin: string, data: 
     nom: 'ArtifactData',
     tenter: if_version =>
       demander(data === null ? 'delete' : 'set', { ...(data !== null && { data }), ...(if_version !== undefined && { if_version }) }),
-    relire: async () => versionDans((await demander('get')).texte),
+    relire: () => demander('get'),
   }
 }
 
@@ -150,10 +150,13 @@ async function ecrirePar(voie: Voie, cle: string, estEffacement: boolean, permis
   if (reponse.estErreur && /version_mismatch|ifVersion/.test(reponse.texte)) {
     // Écrit par une session précédente, ou par un autre veilleur : la version courante se relit, puis on réécrit.
     versions.delete(cle)
-    const courante = await voie.relire()
-    if (!estEffacement && connue !== undefined && courante === undefined) return EFFACEE
-    if (permis !== undefined && !(await permis())) return REFUSE
-    reponse = await voie.tenter(courante)
+    reponse = await voie.relire()
+    if (!reponse.estErreur) {
+      const courante = versionDans(reponse.texte)
+      if (!estEffacement && connue !== undefined && courante === undefined) return EFFACEE
+      if (permis !== undefined && !(await permis())) return REFUSE
+      reponse = await voie.tenter(courante)
+    }
   }
   if (reponse.estErreur) return { estEcrit: false, detail: `${voie.nom} : ${uneLigne(reponse.texte) || 'aucune réponse'}` }
   const version = estEffacement ? undefined : versionDans(reponse.texte)
