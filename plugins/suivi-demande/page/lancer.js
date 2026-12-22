@@ -8,11 +8,22 @@
     if (titre) ecrire(v, `${tete(etat, true).replace('<svg', '<svg width="84" height="84"')}<b>${esc(titre)}</b><span>${esc(suite)}</span>`);
   };
 
+  /* Le PC lit `app/ouvrir` : souvent pendant qu'on se sert de la page, rarement sinon. Une écriture à la fois ;
+     `update` garde ce que l'autre champ dit, et `set` crée le document la première fois. */
+  let base = null, signale = 0, derniere = Promise.resolve();
+  const noter = champs => derniere = derniere.catch(() => {}).then(() => { const d = base.doc('app/ouvrir'); return d.update(champs).catch(() => d.set(champs)); });
+  const signaler = () => {
+    if (!base || !page.parLePc || Date.now() - signale < 60e3 || ouvertureIci({ lien:'local_00000000-0000-4000-8000-000000000000' }).genre !== 'relais') return;
+    signale = Date.now(); noter({ vue: signale }).catch(() => { signale = 0; });
+  };
+  for (const geste of ['pointermove', 'pointerdown', 'keydown']) addEventListener(geste, signaler, { passive:true });
+
   function redessiner() {
     if (!recu.app || !recu.fiches) return;
     TACHES = tachesDe(app, fiches, Date.now());
     leverLesFiltresVides();
     const { estPerimee, minutes } = fraicheur(app, Date.now()), repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' : '';
+    page.parLePc = app?.ouvre === true && !estPerimee; if (!signale) signaler();
     $('#alerte').hidden = !estPerimee || !app;
     if (estPerimee && app) ecrire($('#alerte'), `Dernières nouvelles il y a ${duree(minutes)} : le PC est éteint, ou aucune conversation n’y est ouverte. Sinon, tape /suivi dans l’une d’elles : elle dira pourquoi.`);
     $('#fraicheur').textContent = !app ? 'Aucune nouvelle encore' : estPerimee ? 'Pas à jour' : 'À jour' + (repos ? ', ' + repos : '');
@@ -40,6 +51,7 @@
     }
     try {
       const db = await window.claude.use('db'); if (!db) return panne();
+      base = db; page.demander = id => { const le = Date.now(); return noter({ vue:le, id, le, numero:le.toString(36) + Math.random().toString(36).slice(2) }); };
       let estTombee = false; const tomber = () => { if (!estTombee) { estTombee = true; stops.forEach(s => s?.()); panne(); } }, stops = [];
       stops.push(db.doc('app/etat').onSnapshot(s => { app = s.exists ? s.data() : null; recu.app = true; bientot(); }, tomber));
       stops.push(db.collection('sessions').onSnapshot(s => { fiches = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); recu.fiches = true; bientot(); }, tomber));

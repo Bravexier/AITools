@@ -214,7 +214,18 @@ export type EtatApplication = {
   auRepos: number
   sessions: Ligne[]
   jauge?: JaugeSemaine
+  /** Ce PC sait ouvrir une conversation quand la page le demande (voir `Ouverture`). */
+  ouvre?: true
 }
+
+/**
+ * Le document `app/ouvrir`, que seule la page écrit : quand on s'en est servi
+ * pour la dernière fois, et la conversation qu'un clic demande d'ouvrir.
+ */
+export type Ouverture = { vue?: number; clic?: Clic }
+
+/** `numero` ne sert qu'une fois : le même clic, relu, n'ouvre rien. */
+export type Clic = { id: string; le: number; numero: string }
 
 /** Le document `sessions/<id>`, écrit par la session elle-même. */
 export type Fiche = {

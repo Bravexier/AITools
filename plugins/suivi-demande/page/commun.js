@@ -69,7 +69,7 @@ const ficheAgent = (a, t, entiere) => `<li class="agent e-${a.etat}">${tete(a.et
 
 /* ---------- État de la page ---------- */
 let TACHES = [];
-const page = { vue:null, choisie:null, etat:'', domaine:'' };
+const page = { vue:null, choisie:null, etat:'', domaine:'', parLePc:false, demander:async () => { throw new Error('Pas de base'); } };
 const vues = {};
 const visibles = () => TACHES.filter(t => (!page.etat || t.etat === page.etat) && (!page.domaine || t.domaine === page.domaine));
 
@@ -115,12 +115,26 @@ async function montrer(vue, sansAncre) {
 }
 
 /* ---------- Détail d'une tâche ---------- */
-const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile });
+const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile, parLePc: page.parLePc });
+/** Vrai si la page est dessinée en ce moment : ni onglet caché, ni cadre mis de côté par l'application. */
+const estALEcran = () => new Promise(dire => { const non = setTimeout(dire, 500, false); requestAnimationFrame(() => { clearTimeout(non); dire(true); }); });
+let demandee = null;   // la conversation demandée au PC : { id, estManquee }
+function demander(t) {
+  const une = demandee = { id:t.id, estManquee:false };
+  const manquer = () => { if (demandee === une) { une.estManquee = true; if (page.choisie) dessinerDetail(); } };
+  dessinerDetail();
+  page.demander(t.lien).catch(manquer);
+  // Encore devant la page après huit secondes : rien ne s'est ouvert. Sinon elle a cédé la place, et tout va bien.
+  setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 8e3);
+}
 function ouvrir(t, sobre) {
-  const { genre, href } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : '');
+  const { genre, href } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
   return {
+    relais: ici && !ici.estManquee ? `<button class="${classe}" aria-busy="true">Ouverture…</button>`
+      : `<button class="${classe}">Ouvrir la conversation</button>` + (!ici ? '' : `<p class="note">Rien ne s’est ouvert ? ${t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
+        : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`),
     directe: `<a class="${classe}" href="${href}">Ouvrir la conversation</a><p class="note aide-lien" hidden>Rien ne s’est ouvert ? <a href="${href}" target="_blank" rel="noopener">Essaie ce lien</a>, ou <button>copie l’adresse</button>.</p>`,
-    recherche: `<a class="${classe}" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller. L’application ne laisse pas une page ouvrir elle-même une conversation.</p>`,
+    recherche: `<a class="${classe} chercher" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller.</p>`,
     rangee: '<p class="note">Cherche-la dans la barre latérale, parmi les conversations sans groupe.</p>',
     telephone: `<p class="note">${t.sansGroupe ? 'Sur le téléphone, ouvre-la dans l’application Claude.' : `Sur le téléphone, cherche « ${esc(t.titre)} » dans l’application Claude.`}</p>`,
     cloud: '<p class="note">Session cloud : elle s’ouvre dans l’application Claude ou sur claude.ai/code.</p>',
@@ -158,15 +172,16 @@ function detailHtml(t) {
 function dessinerDetail() {
   const d = $('#detail'), t = TACHES.find(x => x.id === page.choisie);
   if (!t) return choisir(null);
-  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', 'a.ouvrir', '.aide-lien a', '.aide-lien button'].find(s => document.activeElement.matches(s)), aideVue = $('.aide-lien', d)?.hidden === false;
+  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', '.ouvrir', '.chercher', '.aide-lien a', '.aide-lien button'].find(s => document.activeElement.matches(s)), aideVue = $('.aide-lien', d)?.hidden === false;
   d.className = 'e-' + t.etat;
   if (!ecrire(d, detailHtml(t))) return;
-  const lien = $('a.ouvrir', d), aide = $('.aide-lien', d);
+  const lien = $('.ouvrir', d), aide = $('.aide-lien', d), cherche = $('.chercher', d);
   $('.fermer', d).onclick = () => choisir(null);
   if (aide) {
     lien.onclick = () => setTimeout(() => { const a = $('#detail .aide-lien'); if (a) a.hidden = false; }, 1200);
     aide.hidden = !aideVue; $('button', aide).onclick = e => copierAdresse(ouvertureIci(t).href, e.target);
-  } else if (lien) lien.onclick = () => { $('.copie', d).textContent = copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'; };
+  } else if (lien?.matches('button')) lien.onclick = () => { if (!lien.matches('[aria-busy]')) demander(t); };
+  if (cherche) cherche.onclick = () => { $('.copie', d).textContent = (cherche === lien ? '' : '. ') + (copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'); };
   if ($('.metro', d)) tracerLigne($('.metro', d));
   d.scrollTop = haut; if (focus) $(focus, d)?.focus({ preventScroll:true });
 }

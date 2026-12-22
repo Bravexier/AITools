@@ -63,6 +63,8 @@ Vers la page, que vous seul pouvez ouvrir :
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
 
+Une seule chose fait le chemin inverse : un clic sur « Ouvrir la conversation ». La page écrit alors dans `app/ouvrir` l'identifiant de la conversation, et l'ordinateur l'ouvre dans l'application. Il n'ouvre qu'une conversation que la page montre, une fois par clic, et jamais sur un clic de plus de quinze secondes.
+
 | Commande | Effet |
 | --- | --- |
 | `/suivi` | Donne la page, et dit si cette conversation et la liste commune s'y écrivent, ou pourquoi pas |
@@ -76,6 +78,7 @@ Jamais : une conversation cachée, le titre ou le contenu d'une conversation san
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
+- **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. L'application refuse ce lien à une page, pas à l'ordinateur.
 - **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
@@ -139,7 +142,8 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 
 - Rejoindre une conversation dépend de l'endroit où la page est ouverte :
   - dans un navigateur de l'ordinateur, « Ouvrir la conversation » suit un lien `claude://` vers l'application ;
-  - dans l'application, qui n'ouvre pas une conversation à la demande d'une page, « Chercher la conversation » copie son titre et ouvre la recherche ;
+  - dans l'application, sous Windows, « Ouvrir la conversation » passe par l'ordinateur et répond en une à deux secondes, un peu plus au premier clic ;
+  - dans l'application sur un autre système, ou quand aucune conversation n'est ouverte, « Chercher la conversation » copie son titre et ouvre la recherche ;
   - sur un téléphone, la page donne le titre à chercher.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.

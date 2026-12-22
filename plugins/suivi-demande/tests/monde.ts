@@ -65,6 +65,8 @@ export type Monde = {
   /** Le serveur MCP claude-artifacts manque, refuse avec ce message, ou ne répond jamais. */
   mcp?: 'absent' | 'muet' | { refus: string }
   sansArtifactData?: boolean
+  /** Le système du PC, tel que le moteur le nomme ; à défaut il n'en dit rien. */
+  plateforme?: string
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -77,6 +79,8 @@ export const monde = (on: On, un: Monde = {}) => {
   const appels: string[] = []
   const soumis: string[] = []
   const lus: string[] = []
+  const lectures: string[] = []
+  const lances: string[][] = []
   const temps = mock.clock(on, { now: DEPART })
   // La mémoire du PC, commune aux sessions : par elle, un essai joue ce qu'une autre session y fait.
   // `mock.store` ne convient pas : il ne se lit ni ne se change depuis l'essai.
@@ -110,7 +114,13 @@ export const monde = (on: On, un: Monde = {}) => {
   on('session.id', () => ({ value: 'moteur-1' }))
   on('session.cwd', () => ({ value: '/depot' }))
   on('session.root', () => ({ value: '/depot' }))
-  on('session.info', () => ({ value: { agentType: 'chef-d-atelier' } }) as never)
+  on('session.info', () => ({ value: { agentType: 'chef-d-atelier', ...(un.plateforme !== undefined && { platform: un.plateforme }) } }) as never)
+  on('process.run', (_, e) => {
+    lances.push([...e.argv])
+
+    // Relevé sous Windows : l'explorateur rend 1 même quand le lien s'est ouvert.
+    return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', () => ({ sessionId: 'moteur-1' }))
   on('fs.read', (_, e) => {
@@ -188,6 +198,7 @@ export const monde = (on: On, un: Monde = {}) => {
         return dire({ error: { code: 'invalid_argument', message: 'invalid slug: this tool does not take this spelling of an artifact’s link.' } }, true)
       }
       if (tool === 'db_get') {
+        lectures.push(String(args.path))
         const tenu = base.get(String(args.path))
 
         return lire({ exists: tenu !== undefined, ...(tenu !== undefined && { version: tenu.version }) }, tenu === undefined ? [] : [tenu.data])
@@ -271,6 +282,10 @@ export const monde = (on: On, un: Monde = {}) => {
     appels,
     soumis,
     lus,
+    /** Les documents relus un à un. */
+    lectures,
+    /** Les programmes lancés sur le PC, avec leurs arguments. */
+    lances,
     temps,
     /** Le contenu d'un document de la base, tel que la page le lit. */
     doc: (chemin: string) => base.get(chemin)?.data as Objet | undefined,

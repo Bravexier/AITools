@@ -179,7 +179,14 @@ test('rejoindre une conversation : jamais un lien que l’endroit refuse', () =>
     const agent = navigateur.replace('Chrome/', nom + ' Chrome/')
     assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
     assert.deepEqual(ouvertureDe(une(ligne('working', { id, groupe: undefined, titre: undefined })), { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
+    // Le PC sait l'ouvrir lui-même : l'identifiant suffit, avec ou sans titre.
+    assert.deepEqual(ouvertureDe(t, { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.deepEqual(ouvertureDe(une(ligne('working', { id, groupe: undefined, titre: undefined })), { agent, tactile: false, parLePc: true }), { genre: 'relais' })
+    assert.equal(ouvertureDe({ ...t, lien: 'local_a' }, { agent, tactile: false, parLePc: true }).genre, 'recherche', 'le PC refuserait cet identifiant')
   }
+  // Ailleurs, le PC des conversations n'est pas forcément celui qu'on a devant soi.
+  assert.equal(ouvertureDe(t, { agent: navigateur, tactile: false, parLePc: true }).genre, 'directe')
+  assert.equal(ouvertureDe(t, { agent: 'Claude/19.1.0', tactile: true, parLePc: true }).genre, 'telephone')
   assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: false }), { genre: 'directe', href: 'claude://claude.ai/epitaxy/' + id })
   assert.deepEqual(ouvertureDe(t, { agent: navigateur, tactile: true }), { genre: 'telephone' })
   assert.deepEqual(ouvertureDe({ lien: null }, { agent: navigateur, tactile: false }), { genre: 'cloud' })

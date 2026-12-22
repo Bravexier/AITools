@@ -18,7 +18,7 @@ import type {
   Suivi,
 } from '../types'
 
-import { appeler, ecrire, effacer, lister } from './base'
+import { appeler, ecrire, effacer, lire, lister } from './base'
 import { consigne, OUTIL, REGLAGES, schema } from './consigne'
 import {
   estInstallee,
@@ -33,6 +33,7 @@ import {
 } from './demande'
 import { aQuelqueChoseADire, composerFiche, estAuTravail } from './fiche'
 import { nombre, texte } from './outils'
+import { estOuvrable, lienDe, lireOuverture, sertEncore } from './ouverture'
 import { aAvance, estDuProprietaire, estInachevee, finirListe, lireFin, lireListe } from './plan'
 import {
   composerEtat,
@@ -61,6 +62,11 @@ const JAUGE_MS = 5 * MINUTE
 /** Après trois lectures ratées de suite, une session laisse la veille à une autre. */
 const ECHECS_MAX = 3
 const REPOS_MS = 5 * MINUTE
+/** Pendant qu'on se sert de la page, un clic doit répondre ; sinon il suffit de voir qu'on y revient. */
+const CLIC_MS = 1000
+const GUET_MS = 5000
+/** Une base qui refuse n'est pas harcelée. */
+const SOUFFLE_MS = 30_000
 /** Une demande déclarée puis oubliée ne masque pas la suite. */
 const OUBLI_MS = 24 * 60 * MINUTE
 const MENAGE_MS = 24 * 60 * MINUTE
@@ -454,6 +460,15 @@ let groupesLus = -Infinity
 let jaugeLue = -Infinity
 let creations: Record<string, number> = {}
 
+/** Ce qui ouvre un lien sur ce PC ; rien ailleurs que sous Windows, le seul système essayé. */
+const lanceur = async ($: EngineInterface) => {
+  const { platform } = (await $.session.info().catch(() => ({}))) as { platform?: string }
+  if (platform !== 'windows') return undefined
+
+  // Le chemin entier : sans lui, un `explorer.exe` posé dans le dossier de la session passerait devant.
+  return `${texte(await $.env.get('SystemRoot').catch(() => undefined)) ?? 'C:\\Windows'}\\explorer.exe`
+}
+
 const lacherLeBail = async ($: EngineInterface) => {
   if (!estVeilleur) return
   estVeilleur = false
@@ -609,6 +624,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
 
   const toutes = await avecLesMeres($, [soi, ...liste.filter(une => une.id !== soi.id)], maintenant)
   if (soi.creee !== undefined) creations[soi.id] ??= soi.creee
+  const ouvre = (await lanceur($)) !== undefined
   const cles = await $.store.keys()
   const retenues = new Set(cles.filter(cle => cle.startsWith('retenue:')).map(cle => cle.slice('retenue:'.length)))
   const composer = () =>
@@ -618,6 +634,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       retenues,
       creations,
       maintenant,
+      ouvre,
       enDoute: !estSur,
       ...(avant !== undefined && { avant }),
       ...(jauge !== undefined && { jauge }),
@@ -653,6 +670,30 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
   await faireLeMenage($, adresse, { toutes, cachees, estSur, cles, maintenant })
 
   return souci
+}
+
+let prochainGuet = -Infinity
+
+/**
+ * « Ouvrir la conversation », dans la page : l'application refuse ce lien à une
+ * page, pas au PC. La page le demande donc par la base, et le veilleur l'ouvre.
+ */
+const guetterLesClics = async ($: EngineInterface) => {
+  if (!estVeilleur || (await $.clock.now()) < prochainGuet) return
+  const adresse = await adresseDeLaPage($)
+  const programme = await lanceur($)
+  if (adresse === undefined || programme === undefined) return
+  const lu = await lire($, adresse, 'app/ouvrir')
+  // Relevée après la lecture, qui a pu traîner.
+  const maintenant = await $.clock.now()
+  const { clic, ...ouverture } = lireOuverture(lu ?? {})
+  prochainGuet = maintenant + (lu === undefined ? SOUFFLE_MS : sertEncore(ouverture, maintenant) ? 0 : GUET_MS)
+  if (clic === undefined || !estOuvrable(clic, avant, maintenant)) return
+  // Réservé dans la mémoire du PC : ni la lecture suivante, ni une autre session, ni un rechargement ne le rejouent.
+  const { value, version } = await $.store.get('clic', { isVersioned: true })
+  if (value === clic.numero || !(await $.store.set('clic', clic.numero, { ifVersion: version })).isSet) return
+  // Son code de sortie ne dit rien : l'explorateur rend 1 même quand le lien s'est ouvert.
+  await $.process.run([programme, lienDe(clic.id)]).catch(() => undefined)
 }
 
 /** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */
@@ -805,6 +846,17 @@ export const register: Register = (on, options) => {
         .catch(() => undefined)
         .finally(() => {
           estOccupe = false
+        })
+    })
+    // À part du battement : un clic n'attend pas la lecture de l'application.
+    let estAuGuet = false
+    $.clock.every(CLIC_MS, () => {
+      if (estAuGuet) return
+      estAuGuet = true
+      void guetterLesClics($)
+        .catch(() => undefined)
+        .finally(() => {
+          estAuGuet = false
         })
     })
 

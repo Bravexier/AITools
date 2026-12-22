@@ -74,6 +74,13 @@ export const versionDans = (contenu: string): number | undefined =>
 /** Le serveur lit tous les liens d'une page, mais refuse d'écrire par certains ; l'identifiant qu'ils portent passe partout. */
 const slugDe = (adresse: string) => /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.exec(adresse)?.[0] ?? adresse
 
+/** Un document tel que la base le tient : vide s'il n'existe pas, rien si elle ne répond pas. */
+export async function lire($: EngineInterface, adresse: string, chemin: string): Promise<Donnees | undefined> {
+  const reponse = await appeler($, SERVEUR, 'db_get', { slug: slugDe(adresse), path: chemin })
+
+  return reponse.estErreur ? undefined : (objetsDans(reponse.suite ?? '')[0] ?? {})
+}
+
 const PAGES_MAX = 20
 
 /** Ce que la base tient vraiment dans une collection ; rien si elle ne répond pas en entier. */
