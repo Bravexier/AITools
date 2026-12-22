@@ -7,6 +7,7 @@ vues.plateau = (() => {
     <ul class="lu clavier"></ul>
     <div class="attente3d" hidden>Mise en place du décor…</div>
     <div class="commandes"><label class="decor"><span>Décor</span><select>${Object.entries(DECORS).map(([nom, d]) => `<option value="${nom}">${esc(d.nom)}</option>`).join('')}</select></label>
+    <p class="avis3d" role="status" hidden></p>
     <div class="regard"><button class="holo" data-m="haut">Vue plongeante</button><button class="holo" data-m="sol">À hauteur d’androïde</button><span class="tour" hidden><button class="holo" data-pas="-1" aria-label="Estrade précédente">‹</button><button class="holo" data-pas="1" aria-label="Estrade suivante">›</button></span></div></div>
     <p class="aide">Glisser : tourner. Clic droit : déplacer. Molette : zoomer.</p>`;
   let scene3d = null;
@@ -46,26 +47,41 @@ vues.plateau = (() => {
     const lueur = (hex, t, op = .85, ordre = 2) => { const s = new T.Sprite(new T.SpriteMaterial({ map:texLueur, color:hex, blending:T.AdditiveBlending, depthWrite:false, transparent:true, opacity:op, toneMapped:false, fog:false })); s.scale.setScalar(t); s.renderOrder = ordre; return s; };
 
     /* ----- Décor : tout ce qui entoure les estrades ----- */
-    let decor = null, prets = false, enCharge = 0;
+    let decor = null, prets = false, enCharge = 0, aProuver = 0, refus = null, aRefaire = false;
     const voile = $('.attente3d', hote), liste = $('.decor select', hote), GARDES = new Set([mSombre, mNeon, mDalle, mCoque, mEcran]);
-    const memoire = { lire() { try { return localStorage.getItem('decor'); } catch { return null; } }, garder(nom) { try { localStorage.setItem('decor', nom); } catch {} } };
+    const memoire = { lire(cle) { try { return localStorage.getItem(cle); } catch { return null; } }, garder(cle, nom) { try { localStorage.setItem(cle, nom); } catch {} }, oublier(cle) { try { localStorage.removeItem(cle); } catch {} } };
     /** Rend à la carte graphique ce que porte un objet du décor, sauf ce qui sert encore ailleurs. */
     const rendre = o => { if (o.isLight || o.isInstancedMesh) o.dispose(); if (!o.geometry?.userData.garde) o.geometry?.dispose();
       [].concat(o.material ?? []).forEach(m => { if (m.userData.garde || GARDES.has(m)) return; for (const k in m) if (m[k]?.isTexture && m[k] !== texLueur) m[k].dispose(); m.dispose(); }); };
     function deshabiller() {
-      estrades.forEach(demonter); estrades = []; membres = [];
+      enScene.forEach(demonter); estrades = []; membres = [];
       [decor.groupe, decor.reflet].forEach(g => { g.traverse(rendre); g.removeFromParent(); }); decor.fermer?.(); O3.vider(); decor = null;
     }
     function habiller(nom) {
       if (decor) deshabiller();
       prets = false; lenteur = 0; if (finesse !== FINESSE) renderer.setPixelRatio(finesse = FINESSE);
       const groupe = new T.Group(), reflet = new T.Group(); scene.add(groupe); miroir.add(reflet); scene.background = scene.fog = scene.environment = null;
-      const d = DECORS[nom].dresser({ T, O3, renderer, scene, groupe, reflet, hasard:O3.semer(20261127), a3, boite, lueur, texLueur, mSombre, mNeon, NEON, HEX, calme, petit:PETIT }) ?? {};
-      decor = { nom, groupe, reflet, ...d }; renderer.toneMappingExposure = d.exposition ?? 1.25; miroir.visible = !!d.reflets; RUE = d.rue ?? 3; ALLEE = d.allee ?? 1.35;
+      decor = { nom, groupe, reflet };   // en place avant d'être dressé : s'il échoue en route, il se retire comme un autre
+      const d = Object.assign(decor, DECORS[nom].dresser({ T, O3, renderer, scene, groupe, reflet, hasard:O3.semer(20261127), a3, boite, lueur, texLueur, mSombre, mNeon, NEON, HEX, calme, petit:PETIT }));
+      renderer.toneMappingExposure = d.exposition ?? 1.25; miroir.visible = !!d.reflets; RUE = d.rue ?? 3; ALLEE = d.allee ?? 1.35;
       [mCoque, mSombre].forEach(m => { m.envMapIntensity = d.ambiance ?? 1; m.needsUpdate = true; });
     }
-    /** Change de décor sans changer de vue. */
-    function redresser() { const v = visee?.id; habiller(liste.value); if (!actif) return; peupler(true); visee = estrades.find(e => e.id === v) ?? null; aller(true); preparerProgrammes(); }
+    /** Met `nom` en place et remet les tâches dessus, sans changer de vue. */
+    function installer(nom) { liste.value = nom; aProuver = 5; memoire.garder('decor-essai', nom); habiller(nom); if (!actif) return; peupler(true); aller(true); preparerProgrammes(); }
+
+    /* Un décor peut ne pas tenir sur un appareil : le Toit de nuit le remplace alors, et la vue le dit.
+       Il peut aussi faire tomber la page entière, qui n'a plus le temps de rien dire. Une marque, posée avant de le dresser
+       et retirée après ses cinq premières images, le raconte à la visite suivante. */
+    const avis = $('.avis3d', hote), prevenir = nom => { avis.textContent = `« ${DECORS[nom].nom} » n’a pas tenu sur cet appareil. Le Toit de nuit le remplace.`; avis.hidden = false; };
+    function replier(raison) { const { nom } = decor; if (nom === 'toit') throw raison; console.error(raison); prevenir(nom); memoire.garder('decor', 'toit'); installer('toit'); }
+    /** Fait `f` ; si le décor en place l'en empêche, se replie. */
+    const proteger = f => (...a) => { try { f(...a); } catch (e) { replier(e); } };
+    // Un programme que la carte graphique refuse ne lève rien, son objet manque : on le relève ici, `image` s'en occupe.
+    renderer.debug.onShaderError = (gl, programme, ...etapes) => { refus ??= new Error([gl.getProgramInfoLog(programme), ...etapes.map(e => gl.getShaderInfoLog(e))].join(' ').trim()); };
+    // Quitter la page, ou la mettre de côté, n'est pas un échec.
+    const disculper = () => { aProuver = 0; memoire.oublier('decor-essai'); };
+    addEventListener('pagehide', disculper); document.addEventListener('visibilitychange', () => { if (document.hidden) disculper(); });
+
     /** Prépare tous les programmes de la carte graphique en parallèle, sous un voile.
         On les interroge un à un : la promesse de three.js resterait sans réponse si une estrade était refaite entre-temps. */
     function preparerProgrammes() {
@@ -94,7 +110,7 @@ vues.plateau = (() => {
 
     /* ----- Estrades : une par tâche ----- */
     const PAR_RANG = 4, MONTRES = 12, FILS_DE_LUMIERE = new Set([gPupitre, gPupitreLum, gAnneau, mSombre, mDalle, mNeon]), estGarde = x => FILS_DE_LUMIERE.has(x) || x.userData?.garde;
-    let estrades = [], membres = [];
+    let estrades = [], membres = []; const enScene = new Set();   // y compris une estrade que son décor a laissée à moitié bâtie
     /** Ceux qui travaillent, puis les derniers partis, jusqu'à douze ; l'hologramme compte les autres. */
     const equipeDe = t => { const vifs = t.agents.filter(a => a.etat === 'travail'); return [...vifs, ...t.agents.filter(a => a.etat !== 'travail').slice(0, Math.max(0, MONTRES - vifs.length))]; };
     const formeDe = t => JSON.stringify([t.etat, t.chef, equipeDe(t).map(a => [a.etat, a.type])]);
@@ -102,7 +118,7 @@ vues.plateau = (() => {
     function batir(t) {
       const ag = equipeDe(t), rangs = Math.ceil(ag.length / PAR_RANG), col = Math.min(PAR_RANG, ag.length);
       const w = Math.max(4.7, col * 1.5 + 1.1), d = 3.4 + (rangs ? .45 : 0) + rangs * 1.75, e = { id:t.id, forme:formeDe(t), t, w, d, x:0, z:0, h:0, vx:0, vz:0, vh:1, vd:0, debout:0, equipe:[] };
-      e.grp = new T.Group(); e.ref = new T.Group(); scene.add(e.grp); miroir.add(e.ref);
+      e.grp = new T.Group(); e.ref = new T.Group(); scene.add(e.grp); miroir.add(e.ref); enScene.add(e);
       const deux = (g, m, x, y, z) => [e.grp, e.ref].forEach(p => p.add(a3(new T.Mesh(g, m), x, y, z)));
       const nLum = decor.neon ?? mNeon, sSombre = decor.sombre ?? mSombre, solide = (g, m, x, y, z) => { const o = a3(new T.Mesh(g, m), x, y, z); o.castShadow = o.receiveShadow = true; e.grp.add(o); return o; };
       if (!decor.sansDalle) solide(decor.dalle ? O3.uvMonde(boite(w, .16, d), decor.dalle.userData.pas ?? 4) : boite(w, .16, d), decor.dalle ?? mDalle, 0, .08, 0);
@@ -133,7 +149,7 @@ vues.plateau = (() => {
     /** Rend à la carte graphique ce qui n'appartient qu'à cette estrade. */
     function demonter(e) {
       const jeter = o => { if (o.isInstancedMesh) o.dispose(); if (o.isSprite) return o.material.dispose(); if (o.geometry && !estGarde(o.geometry)) o.geometry.dispose(); if (o.material && !estGarde(o.material) && !Object.values(lum).includes(o.material)) o.material.dispose(); };
-      [e.grp, e.ref, ...e.equipe.flatMap(m => [m.g, m.r])].forEach(g => { g.traverse(jeter); g.removeFromParent(); }); e.tex.dispose();
+      [e.grp, e.ref, ...e.equipe.flatMap(m => [m.g, m.r])].forEach(g => { g.traverse(jeter); g.removeFromParent(); }); e.tex?.dispose(); enScene.delete(e);
     }
     /** Les textes d'une estrade suivent les nouvelles sans la refaire. */
     function dire(e, t) {
@@ -265,31 +281,41 @@ vues.plateau = (() => {
     canvas.addEventListener('pointerup', e => { const g = geste; geste = null; if (g && !g.loin && !g.pan) { const x = sous(e); if (x) choisir(x.t.id); } });
     canvas.addEventListener('pointerleave', () => { if (!geste) survoler(null); });
     canvas.addEventListener('wheel', e => { e.preventDefault(); anim = null; aLaMain = true; vue.r = Math.min(110, Math.max(5, vue.r * Math.exp(e.deltaY * .0012))); }, { passive:false });
-    hote.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; survol = null; aLaMain = false; if (mode === 'haut' && page.choisie) choisir(null, true); aller(); });
-    hote.querySelectorAll('[data-pas]').forEach(b => b.onclick = () => { const l = estrades.filter(e => visibles().includes(e.t)); if (!l.length) return; visee = l[(l.indexOf(visee) + +b.dataset.pas + l.length) % l.length]; aLaMain = false; if (page.choisie) choisir(visee.id, true); aller(); });
+    hote.querySelectorAll('[data-m]').forEach(b => b.onclick = proteger(() => { mode = b.dataset.m; survol = null; aLaMain = false; if (mode === 'haut' && page.choisie) choisir(null, true); aller(); }));
+    hote.querySelectorAll('[data-pas]').forEach(b => b.onclick = proteger(() => { const l = estrades.filter(e => visibles().includes(e.t)); if (!l.length) return; visee = l[(l.indexOf(visee) + +b.dataset.pas + l.length) % l.length]; aLaMain = false; if (page.choisie) choisir(visee.id, true); aller(); }));
     const clavier = $('.clavier', hote), aId = e => estrades.find(x => x.id === e.target.dataset.id) ?? null;
     clavier.addEventListener('focusin', e => survoler(aId(e))); clavier.addEventListener('focusout', () => survoler(null)); clavier.onclick = e => { const x = aId(e); if (x) choisir(x.id); };
 
     /* ----- Boucle ----- */
-    let avant = 0, dessinees = 0;
+    let avant = 0, dessinees = 0, boucle = 0;
     const doux = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     function jauger(ms) { if (ms > 400 || enCharge) return; lenteur = lenteur * .96 + (ms > 36 ? .04 : 0); if (lenteur > .6 && finesse > 1) { finesse = Math.max(1, finesse * .8); lenteur = 0; renderer.setPixelRatio(finesse); } }
-    function image(now) { if (!actif) return; jauger(now - avant); const dt = Math.min(.05, (now - avant) / 1000); avant = now;
+    function image(now) { boucle = requestAnimationFrame(image); dessiner(now); }
+    const dessiner = proteger(now => { jauger(now - avant); const dt = Math.min(.05, (now - avant) / 1000); avant = now;
       if (anim) { anim.t = Math.min(1, anim.t + dt / 1.1); const u = doux(anim.t); for (const k in anim.a) vue[k] = anim.de[k] + (anim.a[k] - anim.de[k]) * u; estrades.forEach((e, i) => { const s = anim.es[i]; e.x = s.x + (e.vx - s.x) * u; e.z = s.z + (e.vz - s.z) * u; e.h = s.h + (e.vh - s.h) * u; e.debout = s.d + ((e.vd || 0) - s.d) * u; }); if (anim.t >= 1) anim = null; }
-      camera0(camera, vue); if (charge()) { requestAnimationFrame(image); return; }
-      decor.animer?.(calme ? 0 : now / 1000, calme ? 0 : dt, camera); poser(now / 1000); eclairer(dt); renderer.render(scene, camera); dessinees++; placer(); requestAnimationFrame(image); }
+      camera0(camera, vue); if (charge()) return;
+      decor.animer?.(calme ? 0 : now / 1000, calme ? 0 : dt, camera); poser(now / 1000); eclairer(dt); renderer.render(scene, camera); dessinees++; placer();
+      if (refus) { const e = refus; refus = null; throw e; }
+      if (aProuver && !renderer.getContext().isContextLost() && !--aProuver) disculper();
+    });
     function mesurer() { const w = hote.clientWidth, h = hote.clientHeight; if (!w || !h) return false; if (w === L && h === H) return false; L = w; H = h; renderer.setSize(L, H, false); camera.aspect = L / H; camera.updateProjectionMatrix(); return true; }
-    new ResizeObserver(() => { if (actif && mesurer()) aller(!page.choisie && mode === 'haut', aLaMain); }).observe(hote);
-    liste.value = DECORS[memoire.lire()] ? memoire.lire() : 'toit'; habiller(liste.value);
-    liste.onchange = () => { memoire.garder(liste.value); redresser(); };
-    // Un téléphone reprend la carte graphique à une page mise de côté : au retour, les images cuites sont à refaire.
-    canvas.addEventListener('webglcontextrestored', () => { O3.oublier(); redresser(); });
+    new ResizeObserver(proteger(() => { if (actif && mesurer()) aller(!page.choisie && mode === 'haut', aLaMain); })).observe(hote);
+    liste.onchange = () => { avis.hidden = true; memoire.garder('decor', liste.value); proteger(installer)(liste.value); };
+    // Un téléphone reprend la carte graphique à une page mise de côté : les images cuites sont à refaire, au plus tard quand on revient à cette vue.
+    canvas.addEventListener('webglcontextrestored', proteger(() => {
+      O3.oublier(); if (aProuver && decor.nom !== 'toit') throw new Error('La carte graphique a lâché pendant la mise en place.');
+      aRefaire = !actif; if (actif) installer(decor.nom);
+    }));
+    let premier = memoire.lire('decor'); if (!DECORS[premier]) premier = 'toit';
+    if (premier !== 'toit' && memoire.lire('decor-essai') === premier) { prevenir(premier); memoire.garder('decor', premier = 'toit'); }
+    proteger(installer)(premier);
     const laisserPlace = () => hote.style.right = page.choisie && innerWidth > 900 ? '408px' : '0';
     return {
-      reprendre() { if (actif) return; actif = true; aLaMain = false; laisserPlace(); mesurer(); peupler(true); const e = page.choisie && estrades.find(x => x.id === page.choisie); if (e) { mode = 'sol'; visee = e; } aller(true); if (!prets) preparerProgrammes(); avant = performance.now(); requestAnimationFrame(image); },
-      pause() { actif = false; },
-      maj(estFiltre) { if (!actif) return; if (peupler() || estFiltre) aller(false, aLaMain && !estFiltre); else etiqueter(); if (!prets && estrades.length) preparerProgrammes(); },
-      viser(t) { laisserPlace(); if (t) { mode = 'sol'; visee = estrades.find(e => e.id === t.id) ?? null; } survol = null; aLaMain = false; mesurer(); aller(); },
+      reprendre() { if (actif) return; actif = true; avant = performance.now(); boucle = requestAnimationFrame(image);
+        proteger(() => { aLaMain = false; laisserPlace(); mesurer(); if (aRefaire) { aRefaire = false; installer(decor.nom); } peupler(true); const e = page.choisie && estrades.find(x => x.id === page.choisie); if (e) { mode = 'sol'; visee = e; } aller(true); if (!prets) preparerProgrammes(); })(); },
+      pause() { actif = false; cancelAnimationFrame(boucle); avis.hidden = true; disculper(); },
+      maj:proteger(estFiltre => { if (!actif) return; if (peupler() || estFiltre) aller(false, aLaMain && !estFiltre); else etiqueter(); if (!prets && estrades.length) preparerProgrammes(); }),
+      viser:proteger(t => { laisserPlace(); if (t) { mode = 'sol'; visee = estrades.find(e => e.id === t.id) ?? null; } survol = null; aLaMain = false; mesurer(); aller(); }),
       sonde: () => ({ decor:decor.nom, visee:visee?.id, pieds:visee && (.5 - p3.copy(visee.equipe[0].pos).project(camera).y / 2) * H, images:dessinees, finesse, lampes:LAMPES.map(l => [l.tache, l.intensity]), programmes:renderer.info.programs.length, ...renderer.info.memory })
     };
   }

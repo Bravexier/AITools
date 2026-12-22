@@ -159,6 +159,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 .h3d i{display:block;width:1.5px;transform:translateX(105px);background:linear-gradient(var(--c),transparent)}
 .commandes{position:absolute;right:14px;top:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px 14px}
 .decor{display:flex;align-items:center;gap:8px;font-size:15px;text-shadow:0 0 3px #000,0 0 8px #000,0 0 14px #000} .decor select{width:auto;min-height:40px;font:500 15px var(--titre)}
+.avis3d{order:1;flex-basis:100%;margin:0;text-align:right;text-shadow:0 0 3px #000,0 0 8px #000,0 0 14px #000}
 .regard{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px} .regard .tour{display:flex;gap:7px}
 .regard button{--c:var(--trait);--k:9px;min-height:40px;padding:0 15px;font:600 14.5px var(--titre)} .regard button::after{background:#150d2a} .regard button:hover::after{background:#2a1b52}
 .regard [aria-pressed=true]{--c:var(--neon);color:#0b0618} .regard [aria-pressed=true]::after,.regard [aria-pressed=true]:hover::after{background:var(--neon)} .regard .tour button{padding:0;width:44px;text-align:center;font-size:22px;line-height:1}
@@ -168,4 +169,4 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 @media (max-width:760px),(pointer:coarse){.aide{display:none} .regard button,.decor select{min-height:44px}}
 @media (max-width:560px){.h3d{width:176px} .h3d i{transform:translateX(87px)}
   /* petit écran : le décor reste en haut, les boutons descendent sous le pouce, et le doigt traverse l'espace entre les deux */
-  .commandes{inset:10px 10px 14px;flex-flow:column;align-items:flex-start;pointer-events:none} .commandes>*{pointer-events:auto} .regard{margin-top:auto;align-self:stretch;justify-content:center}}
+  .commandes{inset:10px 10px 14px;flex-flow:column;align-items:flex-start;pointer-events:none} .commandes>*{pointer-events:auto} .avis3d{order:0;flex-basis:auto;text-align:left} .regard{margin-top:auto;align-self:stretch;justify-content:center}}

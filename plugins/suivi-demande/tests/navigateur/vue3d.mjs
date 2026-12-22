@@ -13,7 +13,15 @@ const aides = `window.aide = {
     while (performance.now() < fin) { if (typeof vues !== 'undefined' && vues.plateau && page.vue === 'plateau' && document.querySelector('.attente3d').hidden) { vues3d ??= aide.sonde().images; if (aide.sonde().images > vues3d + 1) return true; } else vues3d = null; await aide.dodo(20); }
     return false; },
   decorer(nom) { aide.choix().value = nom; aide.choix().dispatchEvent(new Event('change')); return !document.querySelector('.attente3d').hidden; },
-  etat(i, etat) { TACHES[i] = { ...TACHES[i], etat }; vues.plateau.maj(); }, bouton: quoi => document.querySelector('.regard ' + quoi).click() }`
+  etat(i, etat) { TACHES[i] = { ...TACHES[i], etat }; vues.plateau.maj(); }, bouton: quoi => document.querySelector('.regard ' + quoi).click(),
+  /** Fait échouer les Îles brisées, à l'endroit nommé. */
+  casser(ou) { const d = DECORS.iles, vrai = d.dresser, rater = () => { throw new Error('panne d’essai'); }; let images = 0;
+    d.dresser = o => { if (ou === 'dresser') { o.groupe.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); rater(); }
+      const rendu = vrai(o); if (ou === 'programme') o.groupe.add(new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.ShaderMaterial({ fragmentShader: 'void main(){ gl_FragColor = inconnu; }' })));
+      return { ...rendu, ...(ou in { cadre: 1, socle: 1, disque: 1, flotte: 1 } && { [ou]: rater }), ...(ou === 'animer' && { animer() { if (++images > 2) rater(); } }) }; }; },
+  /** Ce qui reste après un échec. */
+  async bilan() { const pret = await aide.pret(); for (let i = 0; i < 100 && localStorage['decor-essai']; i++) await aide.dodo(20); const avis = document.querySelector('.avis3d'), { decor, textures, geometries } = aide.sonde(); return { pret, decor, choix: aide.choix().value, retenu: localStorage.decor, marque: localStorage['decor-essai'] ?? null, avis: avis?.hidden === false && avis.textContent.replaceAll('\u00a0', ' '), textures, geometries }; } };
+{ const poser = Element.prototype.append; Element.prototype.append = function (...n) { const s = n[0]?.src ?? ''; if (s.endsWith('plateau.js')) aide.avant3d?.(); if (aide.absent && s.endsWith(aide.absent)) n[0].src += '.absent'; return poser.apply(this, n); }; }`
 
 let navigateur
 before(async () => { if (PROGRAMME) navigateur = await lancer() })
@@ -33,6 +41,7 @@ essai('le voile se lève même si des tâches changent pendant la préparation d
 })
 
 essai('deux décors choisis coup sur coup : le second s’affiche', {}, async p => {
+  assert.deepEqual(await p.faire(() => [...aide.choix().options].map(o => o.value)), DECORS, 'l’ordre du menu')
   for (const [un, deux] of [['temple', 'orbite'], ['iles', 'table'], ['clairiere', 'toit']])
     assert.deepEqual(await p.faire(async (un, deux) => { aide.decorer(un); await aide.dodo(60); aide.decorer(deux); return [await aide.pret(), aide.sonde().decor] }, un, deux), [true, deux])
 })
@@ -76,6 +85,10 @@ essai('la carte graphique perdue puis rendue : le même décor revient, intact',
     await p.faire(async () => { const x = document.querySelector('#v-plateau canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); await aide.dodo(200); x.restoreContext(); await aide.dodo(200); await aide.pret(); await aide.dodo(300) })
     const e = ecart(avant, await p.photo()); assert.ok(e < 6, `${nom} : écart moyen ${e.toFixed(1)}`); assert.equal(await p.faire(() => aide.sonde().decor), nom)
   }
+  // Pendant qu'on regarde la Carte, rien ne se refait ; au retour, si.
+  await p.faire(() => montrer('plateau')); const avant = await p.photo()
+  assert.equal(await p.faire(async () => { montrer('carte'); const x = document.querySelector('#v-plateau canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x.loseContext(); await aide.dodo(200); x.restoreContext(); await aide.dodo(400); return aide.sonde().textures }), 0, 'le décor se refait sous la Carte')
+  await p.faire(async () => { montrer('plateau'); await aide.pret(); await aide.dodo(300) }); assert.ok(ecart(avant, await p.photo()) < 6, 'le décor n’est pas revenu avec la vue')
 })
 
 essai('aucune tâche, puis des tâches', {}, async p => {
@@ -88,8 +101,45 @@ essai('le décor choisi revient à la visite suivante', {}, async p => {
   assert.deepEqual(await p.faire(async () => [await aide.pret(30e3), aide.sonde().decor, aide.choix().value]), [true, 'orbite', 'orbite'])
 })
 
+essai('un décor qui n’arrive pas manque au menu, et la vue s’ouvre quand même', { souvenirs: { decor: 'temple' }, aides: aides + `; aide.absent = 'temple.js'` }, async p => {
+  assert.deepEqual(await p.faire(() => [aide.sonde().decor, localStorage.decor, [...aide.choix().options].map(o => o.value)]), ['toit', 'temple', DECORS.filter(d => d !== 'temple')]); assert.match(p.erreurs.splice(0).join(), /Introuvable/)
+})
+
 essai('téléphone : le décor en haut, les boutons en bas, et entre les deux l’androïde entier et la place du doigt', { tel: true, calme: true, largeur: 360, hauteur: 700 }, async p => {
   const r = await p.faire(() => { const b = s => document.querySelector(s).getBoundingClientRect(), vue = b('#v-plateau'), decor = b('.decor select'), regard = b('.regard'), milieu = document.elementFromPoint(180, (decor.bottom + regard.top) / 2);
     return { haut: decor.top - vue.top < 20, bas: vue.bottom - regard.bottom < 20, doigt: decor.height >= 44, large: document.documentElement.scrollWidth <= innerWidth, milieu: milieu.tagName, pieds: aide.sonde().pieds < regard.top - vue.top } })
   assert.deepEqual(r, { haut: true, bas: true, doigt: true, large: true, milieu: 'CANVAS', pieds: true })
+})
+
+/* ----- Un décor qui échoue sur cet appareil ----- */
+const REPLI = nom => ({ pret: true, decor: 'toit', choix: 'toit', retenu: 'toit', marque: null, avis: `« ${nom} » n’a pas tenu sur cet appareil. Le Toit de nuit le remplace.` })
+
+for (const [ou, quand] of [['dresser', 'dès le départ'], ['cadre', 'en rangeant les estrades'], ['socle', 'sous une estrade'], ['disque', 'sous un androïde'], ['flotte', 'en posant les estrades'], ['animer', 'à la troisième image'], ['programme', 'sur un programme que la carte graphique refuse']])
+  essai(`un décor échoue ${quand} : le Toit de nuit le remplace, et il n’en reste rien`, { calme: true }, async p => {
+    const avant = await p.faire(async () => { aide.decorer('iles'); await aide.pret(); aide.decorer('toit'); return aide.bilan() })
+    for (const passage of ['choisi', 'choisi de nouveau']) {
+      assert.deepEqual(await p.faire(async ou => { if (ou) aide.casser(ou); aide.decorer('iles'); await aide.dodo(300); return aide.bilan() }, passage === 'choisi' && ou), { ...avant, ...REPLI('Îles brisées') }, passage)
+      assert.match(p.erreurs.splice(0).join(), ou === 'programme' ? /inconnu/ : /panne d’essai/, 'la console doit dire pourquoi')
+    }
+    assert.deepEqual(await p.faire(async () => { aide.decorer('orbite'); const { decor, avis } = await aide.bilan(); return [decor, avis] }), ['orbite', false], 'un autre décor se choisit toujours')
+  })
+
+for (const ou of ['dresser', 'cadre'])
+  essai(`le décor retenu échoue à l’ouverture (${ou}) : la vue s’ouvre sur le Toit de nuit`, { souvenirs: { decor: 'iles' }, aides: aides + `; aide.avant3d = () => aide.casser('${ou}')` }, async p => {
+    const { textures, geometries, ...r } = await p.faire(() => aide.bilan()); assert.deepEqual(r, REPLI('Îles brisées')); assert.match(p.erreurs.splice(0).join(), /panne d’essai/)
+  })
+
+essai('un décor a fait tomber la page : la visite suivante s’ouvre sur le Toit de nuit, et on peut le rechoisir', { souvenirs: { decor: 'temple', 'decor-essai': 'temple' } }, async p => {
+  const { textures, geometries, ...r } = await p.faire(() => aide.bilan()); assert.deepEqual(r, REPLI('Temple englouti'))
+  assert.deepEqual(await p.faire(async () => { aide.decorer('temple'); const { decor, retenu, avis } = await aide.bilan(); return [decor, retenu, avis] }), ['temple', 'temple', false])
+})
+
+essai('quitter la page pendant la préparation n’accuse pas le décor', {}, async p => {
+  assert.equal(await p.faire(() => { aide.decorer('clairiere'); return localStorage['decor-essai'] }), 'clairiere', 'la marque n’est pas posée, l’essai ne prouve rien'); await p.recharger()
+  assert.deepEqual(await p.faire(async () => { const { decor, avis, marque } = await aide.bilan(); return [decor, avis, marque] }), ['clairiere', false, null])
+})
+
+essai('la carte graphique lâche pendant la préparation : retour au Toit de nuit', { calme: true }, async p => {
+  const r = await p.faire(async () => { const x = document.querySelector('#v-plateau canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); aide.decorer('table'); x.loseContext(); await aide.dodo(200); x.restoreContext(); await aide.dodo(300); return aide.bilan() })
+  assert.deepEqual({ ...r, textures: 0, geometries: 0 }, { ...REPLI('Table de jeu'), textures: 0, geometries: 0 }); p.erreurs.length = 0
 })
