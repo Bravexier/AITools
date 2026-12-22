@@ -201,3 +201,14 @@ test('rejoindre une conversation : jamais un lien que l’endroit refuse', () =>
   }
   for (const faux of [null, 'local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), liste)
 })
+
+test('dans une fenêtre à part du navigateur, le PC ouvre la bonne conversation', () => {
+  const id = 'local_0a1b2c3d-1111-4222-8333-444455556666', t = une(ligne('unread', { id }), fiche()), sansTitre = une(ligne('working', { id, groupe: undefined, titre: undefined }))
+  const href = 'https://claude.ai/code', agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+  const seule = { agent, tactile: false, aPart: true, parLePc: true }
+  // Posée exprès à côté des conversations, elle demande au PC comme le fait l'application ; la liste reste son repli.
+  for (const x of [t, sansTitre]) assert.deepEqual(ouvertureDe(x, seule), { genre: 'relais', href })
+  const ailleurs = { 'le PC ne répond pas': { parLePc: false }, 'un onglet peut être sur un autre PC': { aPart: false }, 'icône posée sur l’écran d’un téléphone': { tactile: true } }
+  for (const [cas, plus] of Object.entries(ailleurs)) assert.equal(ouvertureDe(t, { ...seule, ...plus }).genre, 'liste', cas)
+  for (const lien of [null, 'local_a', id + '/../x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien }, seule), { genre: 'liste', href })
+})

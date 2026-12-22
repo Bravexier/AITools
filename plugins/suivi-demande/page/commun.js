@@ -8,6 +8,7 @@ const el = html => { const g = document.createElement('template'); g.innerHTML =
 const dernier = new WeakMap();
 const ecrire = (n, html) => { if (dernier.get(n) === html) return false; dernier.set(n, html); n.innerHTML = html; return true; };
 const calme = matchMedia('(prefers-reduced-motion:reduce)').matches, tactile = matchMedia('(pointer:coarse)').matches;
+const aPart = matchMedia('(display-mode:standalone)').matches;   // une fenêtre sans onglets, pour cette page seule
 const pluriel = (n, un, des) => n + ' ' + (n > 1 ? des : un);
 const duree = m => m < 1 ? 'un instant' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m < 2880 ? 'un jour' : Math.floor(m / 1440) + ' jours';
 const heure = ms => { const d = new Date(ms); return d.getHours() + ' h' + (d.getMinutes() ? ' ' + String(d.getMinutes()).padStart(2, '0') : ''); };
@@ -132,7 +133,7 @@ async function montrer(vue, sansAncre) {
 }
 
 /* ---------- Détail d'une tâche ---------- */
-const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile, parLePc: page.parLePc });
+const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile, aPart, parLePc: page.parLePc });
 /** Vrai si la page est dessinée en ce moment : ni onglet caché, ni cadre mis de côté par l'application. */
 const estALEcran = () => new Promise(dire => { const non = setTimeout(dire, 500, false); requestAnimationFrame(() => { clearTimeout(non); dire(true); }); });
 let demandee = null;   // la conversation demandée au PC : { id, numero, estManquee }
@@ -148,9 +149,11 @@ function demander(t) {
 function ouvrir(t, sobre) {
   const { genre, href, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
   return {
-    relais: ici && !ici.estManquee ? `<button class="${classe}" aria-busy="true">Ouverture…</button>`
-      : `<button class="${classe}">Ouvrir la conversation</button>` + (!ici ? '' : `<p class="note">Rien ne s’est ouvert ? ${t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
-        : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`),
+    relais: (ici && !ici.estManquee ? `<button class="${classe}" aria-busy="true">Ouverture…</button>` : `<button class="${classe}">Ouvrir la conversation</button>`)
+      + (ici?.estManquee ? `<p class="note">Rien ne s’est ouvert ? ${href ? `<a href="${href}" target="_blank" rel="noopener">Ouvre Claude Code</a>, ${t.sansGroupe ? 'elle est dans la liste' : `puis choisis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.`
+        : t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
+        : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`
+        : href ? '<p class="note">Elle s’ouvre dans l’application Claude.</p>' : ''),
     recherche: `<a class="${classe} chercher" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller.</p>`,
     rangee: '<p class="note">Cherche-la dans la barre latérale, parmi les conversations sans groupe.</p>',
     liste: `<a class="${classe}" href="${href}" target="_blank" rel="noopener">Ouvrir Claude Code</a><p class="note">${t.sansGroupe ? 'Cette conversation est dans la liste' : `Choisis ensuite <b>«&nbsp;${esc(t.titre)}&nbsp;»</b> dans la liste`}${tactile ? ', à l’onglet Code si l’application s’ouvre' : ''}.</p>`

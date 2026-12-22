@@ -25,15 +25,16 @@ async function relier(adresse) {
   return { erreurs, dire: (method, params = {}) => new Promise((ok, non) => { attentes.set(++dernier, { ok, non }); ws.send(JSON.stringify({ id: dernier, method, params })) }) }
 }
 
-export async function lancer() {
+/** `aPart` : une fenêtre sans onglets, celle d'un raccourci `--app=` ; elle ne tient qu'une page. */
+export async function lancer({ aPart = false } = {}) {
   const profil = mkdtempSync(join(tmpdir(), 'suivi-essais-')), carnet = join(profil, 'DevToolsActivePort')
-  const programme = spawn(PROGRAMME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', 'about:blank'], { stdio: 'ignore' })
+  const programme = spawn(PROGRAMME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', aPart ? '--app=data:text/html,essai' : 'about:blank'], { stdio: 'ignore' })
   for (let i = 0; i < 100 && !existsSync(carnet); i++) await dodo(100)
   const port = readFileSync(carnet, 'utf8').split('\n')[0].trim(), http = (chemin, options) => fetch(`http://127.0.0.1:${port}/json/${chemin}`, options)
 
   /** Ouvre la page sur ses données inventées. `souvenirs` : ce que la page retrouve d'une visite précédente. `aides` : un script posé avant ceux de la page. */
   async function ouvrir({ demande = '?n=9', vue = '#plateau', largeur = 1280, hauteur = 720, tel = false, calme = false, souvenirs = {}, aides = '' } = {}) {
-    const cible = await (await http('new?about:blank', { method: 'PUT' })).json(), { dire, erreurs } = await relier(cible.webSocketDebuggerUrl)
+    const cible = aPart ? (await (await http('list')).json()).find(c => c.type === 'page') : await (await http('new?about:blank', { method: 'PUT' })).json(), { dire, erreurs } = await relier(cible.webSocketDebuggerUrl)
     await dire('Page.enable'); await dire('Runtime.enable')
     await dire('Emulation.setDeviceMetricsOverride', { width: largeur, height: hauteur, deviceScaleFactor: tel ? 2 : 1, mobile: tel })
     if (tel) { await dire('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await dire('Emulation.setUserAgentOverride', { userAgent: TELEPHONE }) }
