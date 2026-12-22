@@ -134,6 +134,61 @@ export type Installation = {
 /** Où tourne la session, et ce que le dépôt a réglé : décide des étapes et des blocs affichés sur la page. */
 export type Cadre = { estCloud: boolean; installation?: Installation }
 
+/** L'état d'une conversation, dans les mots de l'application. */
+export type EtatApp = 'needs_input' | 'failed' | 'working' | 'unread' | 'idle'
+
+export type Groupe = { id: string; nom: string }
+
+/** Une conversation telle que l'application la décrit. */
+export type Conversation = {
+  id: string
+  titre?: string
+  /** `null` : sans groupe ; absent : l'application ne l'a pas encore dit. */
+  groupe?: Groupe | null
+  etat?: EtatApp
+  /** Dernière activité, en millisecondes ; 0 si elle est inconnue. */
+  activite: number
+  creee?: number
+  /** L'application tient son processus. */
+  vivante: boolean
+  archivee: boolean
+  parent?: string
+}
+
+/** Ce qui ne sort jamais du PC : identifiants de groupes et de conversations. */
+export type Cachees = { groupes: string[]; conversations: string[] }
+
+/** Le veilleur : la session qui lit l'application au nom de toutes, jusqu'à `jusqua`. */
+export type Bail = { par: string; jusqua: number }
+
+export type JaugeSemaine = { pourcent: number; remiseAZero?: number; luLe: number }
+
+export type Ligne = {
+  id: string
+  etat: EtatApp
+  /** Début de cet état, en millisecondes. */
+  depuis: number
+  vivante: boolean
+  creee?: number
+  /** Absents d'une conversation que le propriétaire n'a pas rangée dans un groupe. */
+  titre?: string
+  groupe?: string
+  parent?: string
+}
+
+/** Le document `app/etat`, écrit par le veilleur. */
+export type EtatApplication = {
+  forme: 2
+  /** Battement : la page se méfie d'un état trop vieux. */
+  vuLe: number
+  /** Groupes visibles, dans l'ordre de la barre latérale. */
+  groupes: string[]
+  /** Conversations visibles au repos : comptées, jamais nommées. */
+  auRepos: number
+  sessions: Ligne[]
+  jauge?: JaugeSemaine
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'suivi-demande': {
