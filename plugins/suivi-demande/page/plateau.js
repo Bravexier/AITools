@@ -86,7 +86,9 @@ vues.plateau = (() => {
         scene.add(m.g); miroir.add(m.r); DROID.parts.forEach(p => m.M[p.name] = new T.Matrix4());
       };
       entrer({ chef:true, etat:t.etat, nom:nomChef(t), claude:!t.chef, k:1.2 }, 0, .38, zc - .1);
-      ag.forEach((a, i) => { const r = Math.floor(i / PAR_RANG), c = i % PAR_RANG, n = Math.min(PAR_RANG, ag.length - r * PAR_RANG); entrer({ etat:a.etat, nom:nomAgent(a.type, t), k:1 }, (c - (n - 1) / 2) * 1.5, .16, zc - 2.6 - r * 1.75); });
+      ag.forEach((a, i) => { const r = Math.floor(i / PAR_RANG), c = i % PAR_RANG, n = Math.min(PAR_RANG, ag.length - r * PAR_RANG);
+        // Seul dans son rang, il se met de côté : au milieu, son chef le cacherait.
+        entrer({ etat:a.etat, nom:nomAgent(a.type, t), k:1 }, n === 1 ? 1.5 : (c - (n - 1) / 2) * 1.5, .16, zc - 2.6 - r * 1.75); });
       e.equipe.forEach((m, i) => { const r = Math.ceil(i / 2), s = i % 2 ? -1 : 1; m.front = new T.Vector3(s * r * 1.62, 0, d / 2 + 1.75 - r * .3); });
       // enseigne : couchée face à la vue plongeante, dressée derrière l'équipe à hauteur d'androïde
       const c = document.createElement('canvas'); c.width = 1024; c.height = 256; e.toile = c; e.tex = new T.CanvasTexture(c); e.tex.colorSpace = T.SRGBColorSpace; e.tex.anisotropy = 8;
