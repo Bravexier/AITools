@@ -15,7 +15,13 @@ const RIEN: Journal = { lus: {}, vues: {} }
 /** Une liste reçue après une autre, comme le fait le veilleur. */
 const suivre = (avant: Nuage | undefined, rangs: object[], maintenant: number, plus: { journal?: Journal; notes?: object[] } = {}) =>
   suivreLeNuage(avant, lireLeNuage(listeDuCompte(rangs, plus.notes))!, { journal: plus.journal ?? RIEN, avecTitres: false, maintenant })
-const montrees = (nuage: Nuage, maintenant: number, journal = RIEN) => lignesDuNuage(nuage, journal, { avecTitres: false, maintenant })
+const lignes = (nuage: Nuage, maintenant: number, journal = RIEN) => lignesDuNuage(nuage, journal, { avecTitres: false, maintenant })
+/** Ce que la page en montre : une ligne au repos n'est là que pour la fiche de la session, si elle en a une. */
+const montrees = (nuage: Nuage, maintenant: number, journal = RIEN) => {
+  const { auRepos, lignes: toutes } = lignes(nuage, maintenant, journal)
+
+  return { auRepos, lignes: toutes.filter(une => une.etat !== 'idle') }
+}
 
 test('la liste du compte : les sessions cloud seulement, et si elle est entière', () => {
   const ici = { name: 'Ici', ref: 'bbbbbb', type: 'interactive', status: 'busy' }
@@ -72,6 +78,27 @@ test('finie, elle n’est plus à lire une fois affichée dans l’application, 
   let un = suivre(suivre(undefined, [rangee('aaaaaa', 'busy')], 1000), [rangee('aaaaaa', 'idle')], 5000)
   un = suivre(un, [rangee('aaaaaa', 'idle')], 9000, { journal: vues(8000) })
   expect(montrees(un, 9000)).toEqual({ auRepos: 1, lignes: [] })
+})
+
+test('au repos, une ligne ne reste que si le PC sait qu’elle a été lue : sa fiche ne la garde pas à lire', () => {
+  const vue = (le: number, plus: Partial<Journal> = {}): Journal => ({ lus: {}, vues: { aaaaaa: { session: SESSION, le } }, ...plus })
+  const [occupee, posee] = [[rangee('aaaaaa', 'busy')], [rangee('aaaaaa', 'idle')]]
+  // Vue au travail, puis affichée : lue.
+  const lue = suivre(suivre(undefined, occupee, 1000), posee, 5000, { journal: vue(5000) })
+  expect(lignes(lue, 5000, vue(5000))).toEqual({
+    auRepos: 1,
+    lignes: [{ id: 'nuage_aaaaaa', etat: 'idle', depuis: 5000, vivante: true, creee: 1000, session: SESSION }],
+  })
+  // Découverte au repos : elle a pu finir pendant que le PC était éteint. Seule sa fiche le dit, et elle le dit encore.
+  const trouvee = suivre(undefined, posee, 1000)
+  expect(lignes(trouvee, 1000)).toEqual({ auRepos: 1, lignes: [] })
+  expect(lignes(trouvee, 1000, vue(500))).toEqual({ auRepos: 1, lignes: [] })
+  // Affichée depuis, ou affichée en ce moment : lue, elle aussi.
+  expect(lignes(trouvee, 3000, vue(2000)).lignes).toMatchObject([{ etat: 'idle' }])
+  expect(lignes(trouvee, 3000, vue(500, { affichee: SESSION })).lignes).toMatchObject([{ etat: 'idle' }])
+  // Après huit jours, sa fiche n'existe plus : la ligne n'a plus de raison d'être.
+  const vieille = suivre(lue, posee, 5000 + 8 * JOUR)
+  expect(lignes(vieille, 5000 + 8 * JOUR)).toEqual({ auRepos: 1, lignes: [] })
 })
 
 test('une liste incomplète ne prouve aucune absence, dix minutes au plus', () => {
@@ -217,7 +244,7 @@ test('le journal de l’application donne l’identifiant et dit qu’elle a ét
   expect(duNuage(un).find(une => une.id === `nuage_${repere}`)?.etat).toBe('unread')
   fichiers[`${JOURNAUX}/main.log`] += affichage(DEPART + 100_000, 'null') + affichage(DEPART + 100_000, SESSION)
   await avancer(un.temps, 75_000)
-  expect(duNuage(un).map(une => une.id)).toEqual(['nuage_bbbbbb'])
+  expect(duNuage(un).map(une => [une.id, une.etat]).sort()).toEqual([[`nuage_${repere}`, 'idle'], ['nuage_bbbbbb', 'working']].sort())
   expect(etatDe(un).nuage?.auRepos).toBe(1)
 })
 
@@ -249,6 +276,65 @@ test('le journal se lit une fois : ensuite ses dernières lignes, même quand il
   await avancer(un.temps, 75_000)
   expect(duNuage(un).map(une => une.session)).toEqual([SESSION, autre])
   expect(un.octets.reduce((a, b) => a + b, 0)).toBeLessThan(4000)
+  // Le plus ancien s'efface : le veilleur l'oublie, mais pas ce qu'il y a lu. Sans rien de visible, il n'écrit sa mémoire que toutes les cinq minutes.
+  const garde = () => un.memoire.lire('veille:journal') as Journal
+  expect(Object.keys(garde().lus).length).toBe(3)
+  fichiers[`${JOURNAUX}/main2.log`] = undefined
+  await avancer(un.temps, 370_000)
+  expect(Object.keys(garde().lus).length).toBe(2)
+  expect(Object.keys(garde().vues).sort()).toEqual([...refs].sort())
+})
+
+test('le journal : les cinq cents sessions affichées en dernier, pas davantage', REGLE, async ($, on) => {
+  const nom = (n: number) => `session_01${String(n).padStart(22, 'A')}`
+  const lignesLues = Array.from({ length: 501 }, (_, n) => affichage(DEPART - 9_000_000 + n * 1000, nom(n))).join('')
+  const un = monde(on, windows({ [`${JOURNAUX}/main.log`]: lignesLues }, { nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]) }))
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  const gardees = Object.values((un.memoire.lire('veille:journal') as Journal).vues).map(une => une.session)
+  expect(gardees.length).toBe(500)
+  expect([gardees.includes(nom(0)), gardees.includes(nom(1)), gardees.includes(nom(500))]).toEqual([false, true, true])
+})
+
+test('le journal s’écrit pendant qu’on le lit : une ligne coupée se retrouve entière à la lecture suivante', REGLE, async ($, on) => {
+  const [chemin, entiere] = [`${JOURNAUX}/main.log`, affichage(DEPART - 9000, SESSION)]
+  const fichiers: Record<string, string> = { [chemin]: affichage(DEPART - 50_000, 'local_autre') + entiere.slice(0, -20) }
+  const repere = await repereDe(SESSION)
+  const un = monde(on, windows(fichiers, { nuage: () => listeDuCompte([rangee(repere, 'busy')]) }))
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(duNuage(un).map(une => une.session)).toEqual([undefined])
+  fichiers[chemin] += entiere.slice(-20)
+  await avancer(un.temps, 75_000)
+  expect(duNuage(un).map(une => une.session)).toEqual([SESSION])
+})
+
+test('ce qui est affiché en ce moment se lit dans le fichier le plus récent, pas dans le dernier lu', REGLE, async ($, on) => {
+  const repere = await repereDe(SESSION)
+  let statut = 'busy'
+  const fichiers = {
+    [`${JOURNAUX}/main1.log`]: affichage(DEPART - 90_000, 'local_autre'),
+    [`${JOURNAUX}/main.log`]: affichage(DEPART - 9000, SESSION),
+  }
+  const un = monde(on, windows(fichiers, { nuage: () => listeDuCompte([rangee(repere, statut)]) }))
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  statut = 'idle'
+  await avancer(un.temps, 75_000)
+  // Elle est à l'écran quand elle finit : elle n'est pas à lire.
+  expect(duNuage(un).map(une => une.etat)).toEqual(['idle'])
+})
+
+test('l’application n’affiche plus aucune conversation : celle qui finit ensuite est à lire', REGLE, async ($, on) => {
+  const repere = await repereDe(SESSION)
+  let statut = 'busy'
+  const fichiers = { [`${JOURNAUX}/main.log`]: affichage(DEPART - 9000, SESSION) + affichage(DEPART - 5000, 'null') }
+  const un = monde(on, windows(fichiers, { nuage: () => listeDuCompte([rangee(repere, statut)]) }))
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  statut = 'idle'
+  await avancer(un.temps, 75_000)
+  expect(duNuage(un).map(une => une.etat)).toEqual(['unread'])
 })
 
 test('sans journal, ou s’il est illisible, les sessions cloud se voient quand même', REGLE, async ($, on) => {

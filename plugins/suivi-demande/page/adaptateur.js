@@ -143,12 +143,13 @@
   function tachesDe(app, fiches, maintenant) {
     const par = fiches ?? {}, silence = vu => maintenant - vu > VIEUX_MS ? minutes(maintenant - vu) : null;
     // Une session cloud se voit de deux côtés : le PC dit son état, et sa fiche, si le suivi y est installé, dit le reste. Son repère les réunit ; la fiche la plus récente l'emporte.
+    // Au repos d'après le PC, son équipe ne travaille que si la fiche vient de le dire. Le titre de l'application passe d'abord : c'est celui de la barre latérale.
     const cloud = new Map(Object.entries(par).filter(([id, f]) => id.startsWith('cloud_') && f?.source === 'cloud' && maintenant - f.majLe < GARDE_MS)
       .sort(([, a], [, b]) => a.majLe - b.majLe).map(([id, f]) => [NUAGE.test('nuage_' + f.repere) ? 'nuage_' + f.repere : id, f]));
     const vues = liste(app?.sessions).filter(l => typeof l.id === 'string').map(l => {
       if (!NUAGE.test(l.id)) return tacheDe(l, par[l.id], silence(app.vuLe ?? 0), maintenant);
       const f = cloud.get(l.id); cloud.delete(l.id);
-      return tacheDe(f ? { ...l, titre: f.titre, groupe: f.domaine } : l, f, silence(app.nuage?.luLe ?? 0), maintenant);
+      return tacheDe(f ? { ...l, titre: l.titre ?? f.titre, groupe: f.domaine, vivante: l.etat === 'working' || !silence(f.majLe) } : l, f, silence(app.nuage?.luLe ?? 0), maintenant);
     });
     // Sans ligne, une fiche du cloud se présente seule. Une fiche du PC, elle, n'est alors jamais montrée.
     const seules = [...cloud].map(([id, f]) => tacheDe(

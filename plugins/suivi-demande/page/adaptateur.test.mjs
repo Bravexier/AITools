@@ -85,6 +85,23 @@ test('une session cloud vue par le PC : son état seul, et son titre s’il est 
   assert.deepEqual([une(ligne('working')).nuage, une(ligne('working')).aTitre], [false, true])
 })
 
+test('une session cloud finie et lue sur le PC : sa fiche ne la garde pas à lire, sauf si elle attend encore', () => {
+  const lue = plus => duCloud([nuage('idle', { session: SESSION })], { cloud_1: fiche({ source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin', repere: 'aaaaaa', etat: 'unread', ...plus }) })
+  assert.deepEqual(lue(), [])
+  assert.deepEqual(lue({ attente: signal('Bleu ou vert ?') }).map(t => [t.id, t.lien, t.etat, t.attente]), [['nuage_aaaaaa', 'nuage_aaaaaa', 'attente', 'Bleu ou vert ?']])
+  assert.deepEqual(lue(plan).map(t => t.etat), ['pause'])
+})
+
+test('au repos d’après le PC, son équipe ne travaille que si sa fiche vient de le dire', () => {
+  const vue = (etat, majLe) => duCloud([nuage(etat)], { cloud_1: fiche({ source: 'cloud', titre: 'x', domaine: 'y', repere: 'aaaaaa', etat: 'working', agents: [agent('running')], majLe }) })[0]
+  assert.deepEqual([vue('unread', T - MIN), vue('unread', T - 4 * MIN), vue('working', T - 4 * MIN)].map(t => [t.etat, t.agents[0].etat]), [['travail', 'travail'], ['fini', 'repos'], ['travail', 'travail']])
+})
+
+test('son titre est celui de l’application s’il est donné, sinon celui de sa fiche', () => {
+  const de = plus => duCloud([nuage('working', plus)], { cloud_1: fiche({ source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin', repere: 'aaaaaa', etat: 'working' }) })[0].titre
+  assert.deepEqual([de(), de({ titre: 'Toiture' })], ['Réparer le toit', 'Toiture'])
+})
+
 test('la liste des sessions cloud ne vient plus : elles ne travaillent plus à l’écran, celles du PC si', () => {
   assert.deepEqual(duCloud([ligne('working'), nuage('working'), nuage('unread', { id: 'nuage_bbbbbb' })], {}, T - 4 * MIN).map(t => [t.id, t.etat, t.fige]).sort(),
     [['local_a', 'travail', null], ['nuage_aaaaaa', 'pause', 4], ['nuage_bbbbbb', 'fini', null]])

@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { EtatApplication } from '../types'
 import { repereDe } from '../hooks/nuage'
+import { lienDe } from '../hooks/ouverture'
 import { ATELIER, bailDe, COFFRE, DEPART, PATIENCE, REGLE, avancer, conversation, demarrer, listeDuCompte, monde, rangee } from './monde'
 import type { Monde } from './monde'
 
@@ -180,6 +181,14 @@ test('une session cloud s’ouvre par l’identifiant que le PC a retenu, jamais
   await essayer(`nuage_${repere}`)
   expect(un.lances).toEqual([['D:\\Systeme\\explorer.exe', `claude://claude.ai/epitaxy/${session}`]])
   expect(etatDe(un).ouverte).toBe(`n${maintenant - 6000}`)
+})
+
+test('le lien d’une session cloud : un nom et un identifiant bien formés, et l’empreinte du second redonne le premier', async () => {
+  const [bon, piege] = ['session_01AbCdEfGhJkMnPqRsTuVwXy', 'session_01AbCdEfGhJk&calc.exe']
+  const [repere, repereDuPiege] = [await repereDe(bon), await repereDe(piege)]
+  const journal = { lus: {}, vues: { [repere]: { session: bon, le: 1 }, [repereDuPiege]: { session: piege, le: 1 }, cccccc: { session: bon, le: 1 } } }
+  expect(await lienDe(`nuage_${repere}`, journal)).toBe(`claude://claude.ai/epitaxy/${bon}`)
+  for (const id of [`nuage_${repereDuPiege}`, 'nuage_cccccc', 'nuage_dddddd']) expect([id, await lienDe(id, journal)]).toEqual([id, undefined])
 })
 
 test('dans le cloud : rien à ouvrir', PATIENCE, async ($, on) => {

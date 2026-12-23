@@ -38,31 +38,27 @@ export async function releverLeJournal($: EngineInterface, avant: Journal): Prom
     if (taille === undefined || typeof tete !== 'string') break
     fichiers.push({ chemin, tete, taille })
   }
-  const lus = { ...avant.lus }
+  // Seulement les fichiers présents : un fichier disparu ne se relira plus.
+  const lus: Journal['lus'] = {}
   const vues = { ...avant.vues }
   let { affichee } = avant
   for (const { chemin, tete, taille } of fichiers.sort((a, b) => (a.tete < b.tete ? -1 : 1))) {
-    // Plus court que ce qui en a été lu : ce n'est plus le même.
-    const deja = (lus[tete] ?? 0) > taille ? 0 : (lus[tete] ?? 0)
+    const deja = avant.lus[tete] ?? 0
     let ou = Math.max(0, deja - RECOUVREMENT)
     while (deja < taille && ou < taille) {
       const morceau = await $.fs.read(chemin, { offset: ou, length: MORCEAU }).catch(() => undefined)
-      if (typeof morceau !== 'string') return { lus, vues, ...(affichee !== undefined && { affichee }) }
+      if (typeof morceau !== 'string') return { lus: { ...avant.lus, ...lus }, vues, ...(affichee !== undefined && { affichee }) }
       for (const { session, le } of lireLesAffichages(morceau)) {
         affichee = session
-        if (session?.startsWith('session_') !== true) continue
-        const ref = await repereDe(session)
-        if ((vues[ref]?.le ?? 0) <= le) vues[ref] = { session, le }
+        if (session?.startsWith('session_') === true) vues[await repereDe(session)] = { session, le }
       }
       ou += MORCEAU - RECOUVREMENT
     }
     lus[tete] = taille
   }
-  const presents = new Set(fichiers.map(un => un.tete))
 
   return {
-    // Un fichier disparu ne se relira plus ; sans aucun fichier, c'est la lecture qui a manqué.
-    lus: presents.size === 0 ? lus : Object.fromEntries(Object.entries(lus).filter(([tete]) => presents.has(tete))),
+    lus,
     vues: Object.fromEntries(Object.entries(vues).sort(([, a], [, b]) => b.le - a.le).slice(0, VUES_MAX)),
     ...(affichee !== undefined && { affichee }),
   }

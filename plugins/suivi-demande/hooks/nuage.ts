@@ -6,6 +6,8 @@ import { couper, texte } from './outils'
 const OUBLI_MS = 10 * 60_000
 /** Finie, et jamais affichée sur ce PC : lue ailleurs ou laissée de côté, elle cesse d'être à lire. */
 const A_LIRE_MS = 24 * 60 * 60_000
+/** Ensuite, la fiche qu'une session cloud a pu écrire est effacée de la page. */
+const FICHE_MS = 8 * 24 * 60 * 60_000
 
 type Liste = { sessions: { ref: string; statut: string; nom?: string }[]; estComplete: boolean }
 
@@ -81,12 +83,17 @@ export const suivreLeNuage = (avant: Nuage | undefined, lue: Liste, de: { journa
   return { luLe: maintenant, sessions, mots: [...new Set(lue.sessions.map(une => couper(une.statut, 40)))].sort() }
 }
 
-/** Ce qui en va dans la page : une ligne par session qui travaille, attend ou se relit, un simple compte pour les autres. */
+/**
+ * Ce qui en va dans la page : une ligne par session qui travaille, attend ou
+ * se relit, un simple compte pour les autres. Au repos, la ligne reste si le PC
+ * sait qu'elle a été lue : sa fiche, si elle en a une, se dirait encore à lire.
+ */
 export const lignesDuNuage = (nuage: Nuage, journal: Journal, de: { avecTitres: boolean; maintenant: number }): { lignes: Ligne[]; auRepos: number } => {
   const recentes = Object.entries(nuage.sessions).filter(([, une]) => de.maintenant - une.vueLe < OUBLI_MS)
   const lignes = recentes.flatMap(([ref, { etat, depuis, creee, nom }]): Ligne[] => {
-    if (etat === 'idle') return []
-    const session = journal.vues[ref]?.session
+    const vue = journal.vues[ref]
+    const estLue = depuis > creee || (vue !== undefined && (vue.le >= creee || vue.session === journal.affichee))
+    if (etat === 'idle' && (!estLue || de.maintenant - depuis >= FICHE_MS)) return []
 
     return [
       {
@@ -95,11 +102,11 @@ export const lignesDuNuage = (nuage: Nuage, journal: Journal, de: { avecTitres: 
         depuis,
         vivante: true,
         creee,
-        ...(session !== undefined && { session }),
+        ...(vue !== undefined && { session: vue.session }),
         ...(de.avecTitres && nom !== undefined && { titre: nom }),
       },
     ]
   })
 
-  return { lignes, auRepos: recentes.length - lignes.length }
+  return { lignes, auRepos: recentes.filter(([, une]) => une.etat === 'idle').length }
 }
