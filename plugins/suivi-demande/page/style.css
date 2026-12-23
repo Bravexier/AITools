@@ -81,7 +81,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 .noeud:hover::before,.noeud[aria-expanded=true]::before{background:var(--encre)}
 .noeud.pale,.equipe.pale,.zone.pale{opacity:.34} .cables .pale{opacity:.2}
 .noeud,.equipe,.zone{transition:opacity .2s}
-.equipe{position:absolute;display:grid;gap:5px;margin:0;padding:0;list-style:none}
+.equipe{position:absolute;display:grid;gap:5px;margin:0;padding:0;list-style:none;cursor:pointer}
 .agent{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 9px;align-items:center;min-height:36px}
 .agent .tete{width:30px;height:30px;grid-row:span 2} .agent b{font:600 14px/1.15 var(--texte);align-self:end} .agent span{font-size:13.5px;line-height:1.15;color:var(--sourd);align-self:start}
 .finis{display:flex;align-items:center;gap:9px;color:var(--sourd);font-size:13.5px;min-height:28px} .finis .tas{display:flex} .finis .tete{width:22px;height:22px} .finis .tete+.tete{margin-left:-5px}
@@ -108,7 +108,7 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 .ouvrir{display:inline-flex;align-items:center;text-decoration:none;min-height:44px;padding:0 16px;font:600 15px var(--titre);color:#0b0618;background:var(--c);border-radius:3px}
 .ouvrir[aria-busy]{opacity:.7;cursor:progress} .ouvrir.sobre{color:var(--encre);background:#2a1b52} .ouvrir:hover{filter:brightness(1.12)} .note{margin:8px 0 0;scroll-margin:24px;color:var(--sourd);font-size:14px} .note b{color:var(--encre);font-weight:600} .note a,.note button{color:var(--encre);text-decoration:underline;text-underline-offset:3px} .note input{width:100%;margin-top:6px;padding:7px 9px;font:inherit;color:var(--encre);background:var(--nuit2);border:1px solid var(--trait)} .sortie{margin-top:22px}
 .chiffres{margin:14px 0 0;color:var(--sourd)} .chiffres b{color:var(--encre);font-weight:600}
-#detail .equipe{position:static;gap:8px} #detail .agent span{white-space:normal}
+#detail .equipe{position:static;gap:8px} #detail :is(.buste,.bord,.equipe){cursor:default} #detail .agent span{white-space:normal}
 
 @media (max-width:1600px){#limite span span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} #barre{column-gap:18px}}
 @media (max-width:1520px){#barre{flex-wrap:wrap} #comptes{order:5;flex-basis:100%}}

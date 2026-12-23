@@ -143,7 +143,7 @@ vues.plateau = (() => {
       const c = document.createElement('canvas'); c.width = 1024; c.height = 256; e.toile = c; e.tex = new T.CanvasTexture(c); e.tex.colorSpace = T.SRGBColorSpace; e.tex.anisotropy = 8;
       const lw = 5.6, mat = new T.MeshBasicMaterial({ map:e.tex, transparent:true, blending:decor.enseigne?.pleine ? T.NormalBlending : T.AdditiveBlending, depthWrite:false, toneMapped:false, side:T.DoubleSide, fog:false });
       e.ens = new T.Mesh(new T.PlaneGeometry(lw, lw / 4), mat); e.ens.renderOrder = 2; e.grp.add(e.ens); e.ensRef = e.ens.clone(); e.ensRef.renderOrder = -1; e.ref.add(e.ensRef);
-      e.cible = new T.Mesh(boite(w + .3, 2.6, d + 1.6), new T.MeshBasicMaterial()); e.cible.position.set(0, 1.2, .8); e.cible.visible = false; e.cible.userData.e = e; e.grp.add(e.cible); decor.socle?.({ e, w, d, zc, solide, deux });
+      e.cible = new T.Mesh(boite(w + .3, 2.6, d + 1.6), new T.MeshBasicMaterial()); e.cible.position.set(0, 1.2, .8); e.cible.visible = false; e.cible.userData.e = e.ens.userData.e = e; e.grp.add(e.cible); decor.socle?.({ e, w, d, zc, solide, deux });
       return e;
     }
     /** Rend à la carte graphique ce qui n'appartient qu'à cette estrade. */
@@ -218,10 +218,12 @@ vues.plateau = (() => {
 
     /* ----- Disposition en rangs, choisie pour remplir la fenêtre ----- */
     let RUE = 3, ALLEE = 1.35;
+    /** Vrai si l'hologramme d'une tâche reste dressé au-dessus d'elle, vue de haut : elle demande quelque chose. */
+    const parle = e => L >= 900 && ['attente', 'bloque'].includes(e.t.etat);
     const vue = { th:0, ph:.8, r:40, x:0, y:1, z:0 };
     function ranger(l, maxi) { const tot = l.reduce((s, e) => s + e.w + ALLEE, -ALLEE), n = Math.max(1, Math.ceil(tot / maxi)), but = tot / n * 1.04, rangs = [[]]; let w = 0;
       l.forEach(e => { const r = rangs[rangs.length - 1]; if (r.length && w + e.w / 2 > but && rangs.length < n + 1) { rangs.push([e]); w = e.w + ALLEE; } else { r.push(e); w += e.w + ALLEE; } });
-      let z = -9.6; const place = new Map(), demande = r => L >= 900 && r.some(e => ['attente', 'bloque'].includes(e.t.etat));   // un rang qui parle garde de la place derrière lui pour ses hologrammes
+      let z = -9.6; const place = new Map(), demande = r => r.some(parle);   // un rang qui parle garde de la place derrière lui pour ses hologrammes
       rangs.slice().reverse().forEach((r, i) => { if (i) z += demande(r) ? RUE + 1.7 : RUE; const d = Math.max(...r.map(e => e.d)), lw = r.reduce((s, e) => s + e.w + ALLEE, -ALLEE); let x = -lw / 2; r.forEach(e => { place.set(e, { x:x + e.w / 2, z:z + d - e.d / 2 }); x += e.w + ALLEE; }); z += d; });
       return { place, z0:-9.6, z1:z + 2.4, lw:Math.max(...rangs.map(r => r.reduce((s, e) => s + e.w + ALLEE, -ALLEE))) }; }
     const p3 = new T.Vector3(), camera0 = (c, v) => { const s = Math.sin(v.ph); c.position.set(v.x + v.r * s * Math.sin(v.th), v.y + v.r * Math.cos(v.ph), v.z + v.r * s * Math.cos(v.th)); c.lookAt(v.x, v.y, v.z); c.updateMatrixWorld(); };
@@ -255,8 +257,8 @@ vues.plateau = (() => {
     const resume = t => [['travail', 'Au travail'], ['bloque', 'En échec'], ['repos', 'Arrêté'], ['fini', 'Fini']].map(([etat, mot]) => { const n = new Map(); t.agents.filter(a => a.etat === etat).forEach(a => n.set(nomAgent(a.type, t), (n.get(nomAgent(a.type, t)) || 0) + 1));
       const l = [...n].map(([nom, k]) => k > 1 ? `${nom} ×${k}` : nom); if (etat === 'fini' && t.anciens) l.push(l.length ? pluriel(t.anciens, 'autre', 'autres') : pluriel(t.anciens, 'agent', 'agents')); return l.length ? `${mot} : ${l.join(', ')}` : ''; }).filter(Boolean);
     function etiqueter(force) {
-      const voulues = mode === 'sol' && visee ? visee.equipe.map(m => ({ m, html:holo(m.etat, m.chef && L < 620 ? visee.t.titre : m.nom, m.quand, m.texte) }))
-        : estrades.filter(e => L >= 900 && ['attente', 'bloque'].includes(e.t.etat) || e === survol).map(e => ({ m:e.equipe[0], haut:e.equipe[e.equipe.length - 1], html:holo(e.t.etat, '', '', ligneAction(e.t), e === survol ? resume(e.t) : []) }));
+      const voulues = mode === 'sol' && visee ? visee.equipe.map(m => ({ m, estFixe:true, html:holo(m.etat, m.chef && L < 620 ? visee.t.titre : m.nom, m.quand, m.texte) }))
+        : estrades.filter(e => parle(e) || e === survol).map(e => ({ m:e.equipe[0], haut:e.equipe[e.equipe.length - 1], estFixe:parle(e), html:holo(e.t.etat, '', '', ligneAction(e.t), e === survol ? resume(e.t) : []) }));
       const tout = voulues.map(b => b.html).join(''); if (!force && tout === dit) return; dit = tout;
       bulles.forEach(b => b.n.remove()); bulles = voulues.map(b => ({ ...b, n:el(b.html) })); couche.append(...bulles.map(b => b.n)); bulles.forEach(b => b.h = b.n.firstChild.offsetHeight);
     }
@@ -266,19 +268,30 @@ vues.plateau = (() => {
       bulles.forEach(b => { if (!b.ok) b.n.style.opacity = 0; });
       bulles.filter(b => b.ok).sort((p, q) => q.y - p.y || Math.abs(p.x - L / 2) - Math.abs(q.x - L / 2)).forEach(b => { const w = b.n.offsetWidth, h = b.h; let bas = b.y - 26, bouge = true, garde = 0; const x = Math.max(w / 2 + 8, Math.min(L - w / 2 - 8, b.x));
         while (bouge && garde++ < 14) { bouge = false; for (const r of posees) if (x - w / 2 < r.x1 + 6 && x + w / 2 > r.x0 - 6 && bas > r.haut - 7 && bas - h < r.bas + 7) { bas = r.haut - 9; bouge = true; } }
-        posees.push({ x0:x - w / 2, x1:x + w / 2, haut:bas - h, bas }); const tige = b.n.lastChild; tige.style.height = Math.max(0, b.pied - 8 - bas).toFixed(1) + 'px'; tige.style.marginLeft = (b.x - x).toFixed(1) + 'px';
+        b.cadre = { x0:x - w / 2, x1:x + w / 2, haut:bas - h, bas }; posees.push(b.cadre); const tige = b.n.lastChild; tige.style.height = Math.max(0, b.pied - 8 - bas).toFixed(1) + 'px'; tige.style.marginLeft = (b.x - x).toFixed(1) + 'px';
         b.n.style.transform = `translate(${(x - w / 2).toFixed(1)}px,${(bas - h).toFixed(1)}px)`; b.n.style.opacity = b.ok ? 1 : 0; }); }
 
     /* ----- Gestes ----- */
-    const rayon = new T.Raycaster(), v2 = new T.Vector2(), sous = e => { const r = canvas.getBoundingClientRect(); v2.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); rayon.setFromCamera(v2, camera); return rayon.intersectObjects(estrades.filter(x => x.h > .5).map(x => x.cible))[0]?.object.userData.e || null; };
+    const rayon = new T.Raycaster(), v2 = new T.Vector2(), corps = new T.Box3();
+    /** L'estrade sous la souris : par un hologramme, qui flotte devant tout le reste ; sinon par ce que le regard touche en premier,
+        son socle, son enseigne ou l'un de ses androïdes, qui à leur hauteur s'avancent et s'écartent loin de lui. */
+    function sous({ clientX, clientY }) {
+      const r = canvas.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top, debout = estrades.filter(e => e.h > .5);
+      const bulle = bulles.find(({ ok, estFixe, cadre:c }) => ok && estFixe && x > c.x0 && x < c.x1 && y > c.haut && y < c.bas); if (bulle) return bulle.m.e;
+      rayon.setFromCamera(v2.set(x / r.width * 2 - 1, 1 - y / r.height * 2), camera);
+      const touches = rayon.intersectObjects(debout.flatMap(e => [e.cible, e.ens])).map(t => [t.distance, t.object.userData.e]);
+      debout.flatMap(e => e.equipe).forEach(({ e, k, pos }) => { corps.min.set(pos.x - .6 * k, pos.y, pos.z - .5 * k); corps.max.set(pos.x + .6 * k, pos.y + 2.2 * k, pos.z + .5 * k); if (rayon.ray.intersectBox(corps, p3)) touches.push([p3.distanceTo(camera.position), e]); });
+      return touches.sort(([a], [b]) => a - b)[0]?.[1] ?? null;
+    }
     const survoler = e => { if (e === survol) return; survol = e; canvas.style.cursor = e ? 'pointer' : ''; if (mode === 'haut') etiqueter(); };
-    let geste = null;
+    let geste = null, aGlisse = false;
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('pointerdown', e => { geste = { x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, pan:e.button === 2 || e.shiftKey, loin:false }; try { canvas.setPointerCapture(e.pointerId); } catch {} });
-    canvas.addEventListener('pointermove', e => { if (!geste) { if (e.pointerType === 'mouse') survoler(sous(e)); return; } const dx = e.clientX - geste.x, dy = e.clientY - geste.y; if (Math.hypot(e.clientX - geste.x0, e.clientY - geste.y0) > 5) { geste.loin = aLaMain = true; anim = null; } if (!geste.loin) return; geste.x = e.clientX; geste.y = e.clientY;
+    canvas.addEventListener('pointermove', e => { if (!geste) { if (e.pointerType === 'mouse') survoler(sous(e)); return; } const dx = e.clientX - geste.x, dy = e.clientY - geste.y; if (Math.hypot(e.clientX - geste.x0, e.clientY - geste.y0) > 5) { geste.loin = aLaMain = true; anim = null; tuile = null; } if (!geste.loin) return; geste.x = e.clientX; geste.y = e.clientY;
       if (L < 620 && mode === 'sol' && !geste.pan) vue.x -= dx * vue.r * .0022;
       else if (geste.pan || L < 620) { const k = vue.r * .0016; vue.x -= (Math.cos(vue.th) * dx + Math.sin(vue.th) * dy) * k; vue.z -= (-Math.sin(vue.th) * dx + Math.cos(vue.th) * dy) * k; } else { vue.th -= dx * .005; vue.ph = Math.min(1.55, Math.max(.15, vue.ph - dy * .004)); } });
-    canvas.addEventListener('pointerup', e => { const g = geste; geste = null; if (g && !g.loin && !g.pan) { const x = sous(e); if (x) choisir(x.t.id); } });
+    canvas.addEventListener('pointerup', () => { aGlisse = !geste || geste.loin || geste.pan; geste = null; });
+    canvas.addEventListener('click', e => { const x = !aGlisse && sous(e); if (x) cliquer(x.t.id); });   // après `pointerup` ; le second d'un double clic n'arrive pas jusqu'ici
     canvas.addEventListener('pointerleave', () => { if (!geste) survoler(null); });
     canvas.addEventListener('wheel', e => { e.preventDefault(); anim = null; aLaMain = true; vue.r = Math.min(110, Math.max(5, vue.r * Math.exp(e.deltaY * .0012))); }, { passive:false });
     hote.querySelectorAll('[data-m]').forEach(b => b.onclick = proteger(() => { mode = b.dataset.m; survol = null; aLaMain = false; if (mode === 'haut' && page.choisie) choisir(null, true); aller(); }));
@@ -316,6 +329,11 @@ vues.plateau = (() => {
     let premier = memoire.lire('decor'); if (!DECORS[premier]) premier = 'toit';
     if (premier !== 'toit' && memoire.lire('decor-essai') === premier) { prevenir(premier); memoire.garder('decor', premier = 'toit'); }
     proteger(installer)(premier);
+    /** Où sont à l'écran les androïdes de chaque estrade visible et les deux bouts de son enseigne : pour les essais. */
+    function reperes() {
+      const ecran = (x, y, z) => { p3.set(x, y, z).project(camera); return [(p3.x * .5 + .5) * L, (.5 - p3.y * .5) * H]; }, debout = estrades.filter(e => e.h > .5);
+      return { androides:debout.map(e => [e.id, e.equipe.map(({ k, pos }) => ecran(pos.x, pos.y + 1.2 * k, pos.z))]), enseignes:debout.map(e => { const { x, y, z } = e.ens.getWorldPosition(p3), bout = 2.75 * e.ens.scale.x; return [e.id, [ecran(x - bout, y, z), ecran(x + bout, y, z)]]; }) };
+    }
     const laisserPlace = () => hote.style.right = page.choisie && innerWidth > 900 ? '408px' : '0';
     return {
       reprendre() { if (actif) return; actif = true; avant = performance.now(); boucle = requestAnimationFrame(image);
@@ -323,7 +341,7 @@ vues.plateau = (() => {
       pause() { actif = false; cancelAnimationFrame(boucle); avis.hidden = true; disculper(); },
       maj:proteger(estFiltre => { if (!actif) return; if (peupler() || estFiltre) aller(false, aLaMain && !estFiltre); else etiqueter(); if (!prets && estrades.length) preparerProgrammes(); }),
       viser:proteger(t => { laisserPlace(); if (t) { mode = 'sol'; visee = estrades.find(e => e.id === t.id) ?? null; } survol = null; aLaMain = false; mesurer(); aller(); }),
-      sonde: () => ({ decor:decor.nom, visee:visee?.id, pieds:visee && (.5 - p3.copy(visee.equipe[0].pos).project(camera).y / 2) * H, images:dessinees, finesse, lampes:LAMPES.map(l => [l.tache, l.intensity]), programmes:renderer.info.programs.length, ...renderer.info.memory })
+      sonde: () => ({ decor:decor.nom, visee:visee?.id, ...reperes(), pieds:visee && (.5 - p3.copy(visee.equipe[0].pos).project(camera).y / 2) * H, images:dessinees, finesse, lampes:LAMPES.map(l => [l.tache, l.intensity]), programmes:renderer.info.programs.length, ...renderer.info.memory })
     };
   }
 })();

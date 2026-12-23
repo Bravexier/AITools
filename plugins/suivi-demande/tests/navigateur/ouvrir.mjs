@@ -8,12 +8,15 @@ const id = n => 'local_0a1b2c3d-1111-4222-8333-44445555666' + n, LISTE = 'https:
 // La Carte met le plus grand groupe à gauche. « Peindre » est donc à droite, là où sort le volet.
 const SESSIONS = [['Peindre', 'Atelier', 'unread'], ['Sculpter', 'Atelier', 'working'], ['Planter', 'Jardin', 'needs_input'], ['Arroser', 'Jardin', 'working'], ['Semer', 'Jardin', 'working']]
   .map(([titre, groupe, etat], n) => ({ id: id(n), titre, groupe, etat, depuis: Date.now() - 6e4, creee: Date.now() - 6e5 + n, vivante: true }))
+/** « Sculpter » a une équipe : un agent au travail, un autre qui a fini. */
+const EQUIPE = { forme: 2, source: 'app', principal: { estActif: true, debutTour: Date.now() - 6e4 }, anciens: 0, majLe: Date.now(),
+  agents: [{ id: 'a', type: 'tailleur', description: 'Dégrossir', statut: 'running', debut: Date.now() - 5e4 }, { id: 'b', type: 'ponceur', description: 'Poncer', statut: 'completed', debut: Date.now() - 5e4, fin: Date.now() - 4e4 }] }
 /** Posée avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` joue le PC. */
 const aides = `{
   const etat = { forme: 2, vuLe: Date.now(), ouvre: true, groupes: ['Atelier', 'Jardin'], auRepos: 0, sessions: ${JSON.stringify(SESSIONS)} };
   let dire; const ecrits = [], noter = chemin => async champs => { ecrits.push({ chemin, ...champs }); };
   const db = { doc: chemin => ({ update: noter(chemin), set: noter(chemin), onSnapshot(f) { dire = () => f({ exists: true, data: () => structuredClone(etat) }); setTimeout(dire); } }),
-    collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: [] }); } }) };
+    collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: [{ id: '${id(1)}', data: () => (${JSON.stringify(EQUIPE)}) }] }); } }) };
   window.claude = { use: async nom => nom === 'db' ? db : null };
   window.aide = { ecrits, repondre(numero) { etat.ouverte = numero; dire(); },
     async attendre(vrai) { for (let i = 0; i < 100 && !vrai(); i++) await new Promise(ok => setTimeout(ok, 50)); return vrai(); },
@@ -85,6 +88,28 @@ essai('le second clic revient à la tuile du premier, où qu’il tombe, et ne d
   const tuile = await milieu(p, '.noeud', 'Peindre')
   await cliquer(p, tuile); await cliquer(p, tuile, 2)
   assert.deepEqual(await demandees(p), [id(0)], 'elle est déjà en train de s’ouvrir')
+})
+
+essai('double clic sur un agent : la conversation de sa tâche s’ouvre, depuis la Carte comme depuis le volet', { aPart: true, largeur: 1440, hauteur: 900 }, async p => {
+  const oublier = () => p.faire(() => { aide.ecrits.length = 0; demandee = null })
+  for (const qui of ['tailleur', 'ponceur']) {
+    await p.faire(() => choisir(null)); await p.faire(() => new Promise(ok => setTimeout(ok, 400))); await oublier()   // la Carte est revenue à sa place
+    const agent = await milieu(p, '.monde .equipe li', qui)
+    await cliquer(p, agent)
+    assert.deepEqual([await demandees(p), await p.faire(() => page.choisie)], [[], id(1)], `${qui} : un seul clic n’ouvre que le détail`)
+    assert.ok(await p.faire((x, y) => !!document.elementFromPoint(x, y).closest('#detail'), ...agent), 'le volet ne couvre plus l’équipe : cet essai ne prouve plus rien')
+    await cliquer(p, agent, 2)
+    assert.deepEqual(await demandees(p), [id(1)], qui)
+  }
+  await p.faire(() => { vues.carte.choix = () => { throw new Error('un clic dans le volet a fait bouger la vue') } })
+  for (const robot of [['#detail .buste'], ['#detail .bord > span', 'tailleur'], ['#detail .equipe li', 'ponceur']]) {
+    await oublier()
+    const dedans = await milieu(p, ...robot)
+    await cliquer(p, dedans)
+    assert.deepEqual([await demandees(p), await p.faire(() => page.choisie)], [[], id(1)], `${robot} : un seul clic n’y change rien`)
+    await cliquer(p, dedans, 2)
+    assert.deepEqual([await demandees(p), await p.faire(() => getSelection().toString())], [[id(1)], ''], robot[0])
+  }
 })
 
 essai('rien ne s’est ouvert : le volet descend jusqu’à ce message, sauf s’il montre une autre tâche', { aPart: true, calme: true, largeur: 1440, hauteur: 300 }, async (p, volet) => {
