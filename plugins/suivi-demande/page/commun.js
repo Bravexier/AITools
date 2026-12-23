@@ -39,7 +39,7 @@ function ligneAction(t) {
   if (t.etat === 'bloque') return t.blocage;
   if (t.etat === 'fini') return t.but || 'Son résultat est dans la conversation.';
   if (t.sansGroupe) return 'Range-la dans un groupe pour voir son plan';
-  if (!t.sousTaches.length) return t.aFiche ? 'Sans plan déclaré' : 'Plan et équipe non reçus';
+  if (!t.sousTaches.length) return t.aFiche ? 'Sans plan déclaré' : t.nuage ? 'Son plan reste dans la session' : 'Plan et équipe non reçus';
   const c = t.sousTaches.filter(s => s.etat === 'en_cours'), s = c[0] || t.sousTaches.find(x => x.etat !== 'faite') || t.livraison.find(x => x.etat !== 'faite');
   return !s ? 'Toutes ses étapes sont faites' : s.court + (c.length > 1 ? ', et ' + pluriel(c.length - 1, 'autre', 'autres') : '');
 }
@@ -155,19 +155,22 @@ function demander(t) {
   setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 15e3);
 }
 function ouvrir(t, sobre) {
-  const { genre, href, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), manquee = demandee?.id === t.id && demandee.estManquee;
+  const { genre, href, web, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), manquee = demandee?.id === t.id && demandee.estManquee;
+  const lien = (vers, texte) => `<a class="${classe}" href="${vers}" target="_blank" rel="noopener">${texte}</a>`, nom = `<b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`;
   return {
     relais: (sOuvre(t) ? `<button class="${classe}" aria-busy="true">Ouverture…</button>` : `<button class="${classe}">Ouvrir la conversation</button>`)
-      + (manquee ? `<p class="note">Rien ne s’est ouvert ? ${href ? `<a href="${href}" target="_blank" rel="noopener">Ouvre Claude Code</a>, ${t.sansGroupe ? 'elle est dans la liste' : `puis choisis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.`
+      + (manquee ? `<p class="note">Rien ne s’est ouvert ? ${web ? `<a href="${web}" target="_blank" rel="noopener">Ouvre-la sur claude.ai</a>.`
+        : href ? `<a href="${href}" target="_blank" rel="noopener">Ouvre Claude Code</a>, ${t.aTitre ? `puis choisis ${nom}` : 'elle est dans la liste'}.`
         : t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
         : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`
         : href ? '<p class="note">Elle s’ouvre dans l’application Claude.</p>' : ''),
     recherche: `<a class="${classe} chercher" href="${href}" target="_blank" rel="noopener">Chercher la conversation</a><p class="note copie">Un clic copie son titre et ouvre la recherche : il reste à le coller.</p>`,
     rangee: '<p class="note">Cherche-la dans la barre latérale, parmi les conversations sans groupe.</p>',
-    liste: `<a class="${classe}" href="${href}" target="_blank" rel="noopener">Ouvrir Claude Code</a><p class="note">${t.sansGroupe ? 'Cette conversation est dans la liste' : `Choisis ensuite <b>«&nbsp;${esc(t.titre)}&nbsp;»</b> dans la liste`}${tactile ? ', à l’onglet Code si l’application s’ouvre' : ''}.</p>`
+    liste: `${lien(href, 'Ouvrir Claude Code')}<p class="note">${t.aTitre ? `Choisis ensuite ${nom} dans la liste` : 'Cette conversation est dans la liste'}${tactile ? ', à l’onglet Code si l’application s’ouvre' : ''}.</p>`
       + (adresse ? '<p class="note">Pour l’ouvrir dans l’application de ce PC, <button class="adresse">copie son adresse</button>.</p>' : ''),
-    onglet: `<p class="note">${sobre ? 'Pour la rejoindre' : 'Pour lui répondre'} : onglet <b>Code &lt;&nbsp;&gt;</b> de l’application, ${t.sansGroupe ? 'elle est dans la liste' : `puis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.</p>`,
-    cloud: '<p class="note">Session cloud : elle s’ouvre dans l’application Claude ou sur claude.ai/code.</p>',
+    onglet: `<p class="note">${sobre ? 'Pour la rejoindre' : 'Pour lui répondre'} : onglet <b>Code &lt;&nbsp;&gt;</b> de l’application, ${t.aTitre ? `puis ${nom}` : 'elle est dans la liste'}.</p>`,
+    web: `${lien(href, 'Ouvrir la conversation')}<p class="note">Elle s’ouvre sur claude.ai.</p>`,
+    cloud: `${lien(href, 'Ouvrir Claude Code')}<p class="note">${t.aTitre ? `Choisis ensuite ${nom} dans la liste` : 'Cette session est dans la liste'}.${t.aFiche ? '' : ' Une fois ouverte dans l’application du PC, elle s’ouvrira aussi d’ici.'}</p>`,
   }[genre];
 }
 /** Copie sur-le-champ, avant qu'un lien ne change l'écran ; `false` si le navigateur refuse. */
@@ -187,13 +190,14 @@ new ResizeObserver(retracer).observe($('#detail')); document.fonts?.ready.then(r
 
 function detailHtml(t) {
   const mere = TACHES.find(x => x.id === t.parent), n = t.sousTaches.length, dit = t.attente || t.blocage;
-  const temps = t.travail != null ? `<b>${duree(t.travail)}</b> de travail${t.reste ? `, encore <b>${duree(t.reste)}</b> environ` : ''}.` : t.creee ? `Ouverte depuis <b>${duree(Math.floor((Date.now() - t.creee) / 6e4))}</b>.` : '';
+  const temps = t.travail != null ? `<b>${duree(t.travail)}</b> de travail${t.reste ? `, encore <b>${duree(t.reste)}</b> environ` : ''}.` : t.creee && !t.nuage ? `Ouverte depuis <b>${duree(Math.floor((Date.now() - t.creee) / 6e4))}</b>.` : '';
   return `<div class="haut">${buste(t)}<div><h2 tabindex="-1">${esc(t.titre)}</h2><p>${esc(t.domaine)}, menée par ${esc(nomChef(t))}${mere ? `, lancée par « ${esc(mere.titre)} »` : ''}</p></div><button class="fermer" aria-label="Fermer le détail"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" stroke-width="2.2"/></svg></button></div>
     <p class="etat">${esc(ligneEtat(t, true))}</p>${t.but && t.but !== t.titre ? `<p class="but">${esc(t.but)}</p>` : ''}
     ${dit ? `<div class="demande holo"><p>${esc(dit)}</p>${ouvrir(t)}</div>` : ''}
     ${t.sansGroupe ? '<p class="but">Range-la dans un groupe de la barre latérale : son titre, son plan et son équipe s’afficheront ici.</p>' : ''}
     <p class="chiffres">${temps}${t.jauge ? ` Limite de la semaine : <b>${t.jauge[0]}&nbsp;%</b> au départ, <b>${t.jauge[1]}&nbsp;%</b> maintenant.` : ''}</p>
-    ${t.sansGroupe ? '' : !t.aFiche ? '<p class="note">Plan et équipe non reçus : cette conversation tourne encore avec l’ancienne version du suivi.</p>' : `<h3>${n ? `Plan, ${pluriel(faites(t), 'étape faite', 'étapes faites')} sur ${n}` : 'Plan'}</h3>${ligneHtml(t)}
+    ${t.sansGroupe ? '' : !t.aFiche ? `<p class="note">${!t.nuage ? 'Plan et équipe non reçus : cette conversation tourne encore avec l’ancienne version du suivi.'
+      : `Le PC ne connaît que l’état des sessions cloud : le plan et l’équipe restent dans la session.${t.aTitre ? '' : ' Pour voir les titres, tape <b>/suivi cloud titres</b> dans une conversation du PC.'}`}</p>` : `<h3>${n ? `Plan, ${pluriel(faites(t), 'étape faite', 'étapes faites')} sur ${n}` : 'Plan'}</h3>${ligneHtml(t)}
     <h3>Équipe</h3>${t.agents.length ? `<ul class="equipe">${t.agents.map(a => ficheAgent(a, t, true)).join('')}</ul>${t.anciens ? `<p class="note">Et ${pluriel(t.anciens, 'autre, fini', 'autres, finis')} plus tôt.</p>` : ''}` : `<p class="chiffres">${esc(nomChef(t))} ${t.etat === 'fini' ? 'a travaillé' : 'travaille'} seul.</p>`}`}
     ${dit ? '' : `<div class="sortie">${ouvrir(t, true)}</div>`}`;
 }

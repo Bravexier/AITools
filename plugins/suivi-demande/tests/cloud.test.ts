@@ -64,6 +64,7 @@ for (const [cas, env, repere] of [
     await suivre($, DEMANDE)
     expect(enCloud(un).titre).toBe('Ajouter un panneau de suivi')
     expect(enCloud(un).repere).toBe(repere)
+    expect(enCloud(un).session).toBe(repere && 'session_ABC')
   })
 }
 

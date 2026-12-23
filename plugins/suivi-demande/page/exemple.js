@@ -46,9 +46,11 @@ function exemple(demande = new URLSearchParams(location.search)) {
     sessions.push({ id, vivante: true, ...l, depuis: t - l.depuis * M, creee: t - (900 - i) * M, ...(i >= cas.length && l.titre && { titre: l.titre + ' ' + (1 + Math.floor(i / cas.length)) }) });
     fiches[id] = { forme: 2, source: 'app', agents: [], anciens: 0, majLe: t, ...f };
   }
-  if (demande.has('cloud')) fiches.cloud_1 = { forme: 2, source: 'cloud', titre: 'Export en PDF', domaine: 'Site de l’association', etat: 'working', principal: tour(6), agents: [], anciens: 0, majLe: t, github: true,
+  const nuage = (repere, etat, depuis, plus) => ({ id: 'nuage_' + repere, etat, depuis: t - depuis * M, creee: t - (depuis + 5) * M, vivante: true, ...plus });
+  if (demande.has('cloud')) sessions.push(nuage('0c10d1', 'working', 20), nuage('0c10d2', 'working', 7, { session: 'session_00Exemple00Exemple' }), nuage('0c10d3', 'unread', 25));
+  if (demande.has('cloud')) fiches.cloud_1 = { forme: 2, source: 'cloud', repere: '0c10d1', session: 'session_01Exemple01Exemple', titre: 'Export en PDF', domaine: 'Site de l’association', etat: 'working', principal: tour(6), agents: [], anciens: 0, majLe: t, github: true,
     etapes: ['analyse', 'developpement', 'verification', 'publication', 'ci', 'fusion'].map(cle => ({ cle, nom: cle })),
     demande: { but: 'Exporter le programme en PDF.', debut: t - H, travailMs: 20 * M, tours: 2, phase: 'ci', pr: 12, ci: 'en_cours', sousTaches: [{ titre: 'Générer le fichier', etat: 'faite', passeMs: 14 * M }, { titre: 'Bouton d’export', etat: 'faite', passeMs: 6 * M }] } };
-  return { app: { forme: 2, vuLe: t - (demande.has('vieux') ? 12 : 0) * M, groupes: ['Maison', 'Site de l’association', 'Jeu vidéo', 'Voyage', 'Musique'], auRepos: 14, sessions,
+  return { app: { forme: 2, vuLe: t - (demande.has('vieux') ? 12 : 0) * M, groupes: ['Maison', 'Site de l’association', 'Jeu vidéo', 'Voyage', 'Musique'], auRepos: 14, sessions, ...(demande.has('cloud') && { nuage: { luLe: t, auRepos: 33 } }),
     jauge: { pourcent: 38, luLe: t, remiseAZero: t + 50 * H } }, fiches };
 }

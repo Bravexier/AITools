@@ -278,6 +278,8 @@ export type Fiche = {
   etat?: 'working' | 'unread'
   /** Le repère par lequel le PC la voit : la page réunit sa fiche et la ligne `nuage_<repere>`. */
   repere?: string
+  /** Son identifiant sur claude.ai : la page en fait un lien. */
+  session?: string
   majLe: number
 }
 

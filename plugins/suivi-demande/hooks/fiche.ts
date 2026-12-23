@@ -45,7 +45,7 @@ export const composerFiche = (de: {
   cadre: Cadre
   chef?: string
   /** Seulement dans le cloud, que le veilleur ne voit que de loin. */
-  cloud?: { titre: string; domaine: string; etat: 'working' | 'unread'; repere?: string }
+  cloud?: { titre: string; domaine: string; etat: 'working' | 'unread'; repere?: string; session?: string }
   estAllegee: boolean
 }): Omit<Fiche, 'majLe'> => {
   const { demande, liste, attente, blocage, coupure } = de.suivi

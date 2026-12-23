@@ -355,12 +355,13 @@ const domaineDuCloud = async ($: EngineInterface) =>
   (await $.session.root().catch(() => '')).split(/[\\/]/).filter(Boolean).at(-1) ??
   'Cloud'
 
-/** Le repère par lequel le PC voit cette session cloud. Il se calcule de l'identifiant que porte son adresse sur claude.ai. */
-const repereDuCloud = async ($: EngineInterface) => {
+/** L'identifiant que porte l'adresse de cette session cloud sur claude.ai, et le repère par lequel le PC la voit. */
+const identiteDuCloud = async ($: EngineInterface) => {
   const lu = texte(await $.env.get('CLAUDE_CODE_REMOTE_SESSION_ID').catch(() => undefined))
   const id = /^cse_([0-9A-Za-z]+)$/.exec(lu ?? '')?.[1]
+  const session = `session_${id}`
 
-  return id === undefined ? undefined : await repereDe(`session_${id}`)
+  return id === undefined ? {} : { session, repere: await repereDe(session) }
 }
 
 let dernierBrut = ''
@@ -436,7 +437,7 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
     return (dernierDetail = CACHEE)
   }
   const { agentType } = (await $.session.info().catch(() => ({}))) as { agentType?: string }
-  const repere = un.estCloud ? await repereDuCloud($) : undefined
+  const identite = un.estCloud ? await identiteDuCloud($) : {}
   const fiche = composerFiche({
     suivi: etat,
     agents: equipe,
@@ -448,7 +449,7 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
         titre: etat.demande?.but ?? etat.liste?.intro ?? etat.dernierBut ?? 'Session cloud',
         domaine: await domaineDuCloud($),
         etat: tour.estActif || equipe.some(estAuTravail) ? ('working' as const) : ('unread' as const),
-        ...(repere !== undefined && { repere }),
+        ...identite,
       },
     }),
     estAllegee: estNue,

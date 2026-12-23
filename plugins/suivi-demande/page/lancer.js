@@ -24,7 +24,8 @@
     if (!recu.app || !recu.fiches) return;
     TACHES = tachesDe(app, fiches, Date.now());
     leverLesFiltresVides();
-    const { estPerimee, minutes } = fraicheur(app, Date.now()), repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' : '';
+    const { estPerimee, minutes } = fraicheur(app, Date.now()), nuage = app?.nuage?.auRepos;
+    const repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' + (nuage ? `, ${nuage} dans le cloud` : '') : nuage ? pluriel(nuage, 'session cloud', 'sessions cloud') + ' au repos' : '';
     page.parLePc = app?.ouvre === true && !estPerimee; if (!signale) signaler();
     if (demandee && app?.ouverte === demandee.numero) demandee = null;   // le PC l'a ouverte
     $('#alerte').hidden = !estPerimee || !app;

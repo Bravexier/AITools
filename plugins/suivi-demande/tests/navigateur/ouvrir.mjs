@@ -8,12 +8,15 @@ const id = n => 'local_0a1b2c3d-1111-4222-8333-44445555666' + n, LISTE = 'https:
 // La Carte met le plus grand groupe à gauche. « Peindre » est donc à droite, là où sort le volet.
 const SESSIONS = [['Peindre', 'Atelier', 'unread'], ['Sculpter', 'Atelier', 'working'], ['Planter', 'Jardin', 'needs_input'], ['Arroser', 'Jardin', 'working'], ['Semer', 'Jardin', 'working']]
   .map(([titre, groupe, etat], n) => ({ id: id(n), titre, groupe, etat, depuis: Date.now() - 6e4, creee: Date.now() - 6e5 + n, vivante: true }))
+/** Deux sessions cloud : le PC n'a l'identifiant que de la première. */
+const SESSION = 'session_01AbCdEfGhJkMnPqRsTuVwXy'
+const CLOUD = [['aaaaaa', 'working', { session: SESSION }], ['bbbbbb', 'needs_input']].map(([repere, etat, plus], n) => ({ id: 'nuage_' + repere, etat, depuis: Date.now() - 6e4, creee: Date.now() - 6e5 + n, vivante: true, ...plus }))
 /** « Sculpter » a une équipe : un agent au travail, un autre qui a fini. */
 const EQUIPE = { forme: 2, source: 'app', principal: { estActif: true, debutTour: Date.now() - 6e4 }, anciens: 0, majLe: Date.now(),
   agents: [{ id: 'a', type: 'tailleur', description: 'Dégrossir', statut: 'running', debut: Date.now() - 5e4 }, { id: 'b', type: 'ponceur', description: 'Poncer', statut: 'completed', debut: Date.now() - 5e4, fin: Date.now() - 4e4 }] }
-/** Posée avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` joue le PC. */
-const aides = `{
-  const etat = { forme: 2, vuLe: Date.now(), ouvre: true, groupes: ['Atelier', 'Jardin'], auRepos: 0, sessions: ${JSON.stringify(SESSIONS)} };
+/** À poser avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` joue le PC. */
+const aidesDe = (sessions, plus) => `{
+  const etat = { forme: 2, vuLe: Date.now(), ouvre: true, groupes: ['Atelier', 'Jardin'], auRepos: 0, sessions: ${JSON.stringify(sessions)}, ...${JSON.stringify(plus)} };
   let dire; const ecrits = [], noter = chemin => async champs => { ecrits.push({ chemin, ...champs }); };
   const db = { doc: chemin => ({ update: noter(chemin), set: noter(chemin), onSnapshot(f) { dire = () => f({ exists: true, data: () => structuredClone(etat) }); setTimeout(dire); } }),
     collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: [{ id: '${id(1)}', data: () => (${JSON.stringify(EQUIPE)}) }] }); } }) };
@@ -23,11 +26,11 @@ const aides = `{
     volet() { const b = document.querySelector('#detail .ouvrir'), n = [...document.querySelectorAll('#detail .sortie .note, #detail .demande .note')]; return { bouton: b.textContent, lien: b.getAttribute('href'), note: n.map(x => x.textContent).join(' '), liens: n.flatMap(x => [...x.querySelectorAll('a')]).map(a => a.href) }; } };
 }`
 
-const essai = (titre, { aPart, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
+const essai = (titre, { aPart, sessions = SESSIONS, app = {}, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
   const navigateur = await lancer({ aPart })
   try {
-    const p = await navigateur.ouvrir({ aides, demande: '', vue: '#carte', ...taille })
-    assert.ok(await p.faire(async n => { while (!window.aide) await new Promise(ok => setTimeout(ok, 50)); return aide.attendre(() => typeof TACHES !== 'undefined' && TACHES.length === n) }, SESSIONS.length), 'les tâches ne se sont pas affichées')
+    const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app), demande: '', vue: '#carte', ...taille })
+    assert.ok(await p.faire(async n => { while (!window.aide) await new Promise(ok => setTimeout(ok, 50)); return aide.attendre(() => typeof TACHES !== 'undefined' && TACHES.length === n) }, sessions.length), 'les tâches ne se sont pas affichées')
     await corps(p, () => p.faire(() => aide.volet()))
     assert.deepEqual(p.erreurs, [], 'une erreur a échappé à la page')
   } finally { await navigateur.fermer() }
@@ -110,6 +113,31 @@ essai('double clic sur un agent : la conversation de sa tâche s’ouvre, depuis
     await cliquer(p, dedans, 2)
     assert.deepEqual([await demandees(p), await p.faire(() => getSelection().toString())], [[id(1)], ''], robot[0])
   }
+})
+
+const AVEC_CLOUD = { sessions: [SESSIONS[0], ...CLOUD], app: { auRepos: 14, nuage: { luLe: Date.now(), auRepos: 33 } }, largeur: 1440, hauteur: 900 }
+essai('session cloud : un double clic l’ouvre si le PC la connaît, sinon le volet mène à la liste', { aPart: true, ...AVEC_CLOUD }, async (p, volet) => {
+  assert.equal(await p.faire(() => document.querySelector('#fraicheur').textContent), 'À jour, 14 conversations au repos, 33 dans le cloud')
+  const connue = await milieu(p, '.noeud', 'Au travail')
+  await cliquer(p, connue)
+  assert.deepEqual([await demandees(p), (await volet()).bouton], [[], 'Ouvrir la conversation'], 'un seul clic n’ouvre que le détail')
+  await cliquer(p, connue, 2)
+  assert.deepEqual([await demandees(p), (await volet()).bouton], [['nuage_aaaaaa'], 'Ouverture…'])
+  await p.faire(() => { demandee.estManquee = true; dessinerDetail() })
+  assert.deepEqual([(await volet()).note, (await volet()).liens], ['Rien ne s’est ouvert ? Ouvre-la sur claude.ai.', [LISTE + '/' + SESSION]])
+
+  await p.faire(() => { aide.ecrits.length = 0; choisir(null) })
+  const inconnue = await milieu(p, '.noeud', 'T’attend')
+  await cliquer(p, inconnue); await cliquer(p, inconnue, 2)
+  const { bouton, lien, note } = await volet()
+  assert.deepEqual([await demandees(p), bouton, lien], [[], 'Ouvrir Claude Code', LISTE])
+  assert.match(note, /^Cette session est dans la liste\. Une fois ouverte dans l’application du PC/)
+})
+
+essai('session cloud, onglet ordinaire : un lien mène droit à elle, et rien n’est demandé au PC', AVEC_CLOUD, async (p, volet) => {
+  await p.faire(() => choisir('nuage_aaaaaa'))
+  assert.deepEqual(await volet(), { bouton: 'Ouvrir la conversation', lien: LISTE + '/' + SESSION, note: 'Elle s’ouvre sur claude.ai.', liens: [] })
+  assert.deepEqual(await p.faire(() => aide.ecrits), [])
 })
 
 essai('rien ne s’est ouvert : le volet descend jusqu’à ce message, sauf s’il montre une autre tâche', { aPart: true, calme: true, largeur: 1440, hauteur: 300 }, async (p, volet) => {
