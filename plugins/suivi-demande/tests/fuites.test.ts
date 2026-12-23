@@ -467,6 +467,19 @@ test('les titres du cloud retirés pendant que la liste commune voyage : elle n�
   expect(sorti(un)).not.toContain('Mes comptes')
 })
 
+test('le cloud retiré pendant que la liste du compte arrive : rien n’en est montré ni gardé', REGLE, async ($, on) => {
+  const attentes: ((liste: unknown) => void)[] = []
+  const un = monde(on, { nuage: () => new Promise(resoudre => attentes.push(resoudre)) })
+  await demarrer($)
+  await avancer(un.temps, 15_000)
+  expect(attentes.length).toBe(1)
+  await commander($, 'cloud non')
+  attentes[0]?.(listeDuCompte([rangee('aaaaaa', 'busy')]))
+  await avancer(un.temps, 20_000)
+  expect(un.memoire.lire('veille:nuage')).toBeUndefined()
+  expect(application(un).sessions.some(une => une.id === 'nuage_aaaaaa')).toBe(false)
+})
+
 test('dans une session cloud, /suivi cloud renvoie au PC et ne change rien', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true })
   await demarrer($)

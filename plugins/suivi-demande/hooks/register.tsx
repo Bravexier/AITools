@@ -736,6 +736,8 @@ const guetterLeNuage = async ($: EngineInterface) => {
   const reglage = await reglageDuNuage($)
   if (reglage === 'non') return
   const reponse = await appelerOutil($, 'ListAgents')
+  // `/suivi cloud` a changé pendant que la liste arrivait : elle ne vaut plus.
+  if ((await reglageDuNuage($)) !== reglage) return
   const lue = reponse.estErreur ? undefined : lireLeNuage(lireJson(reponse.texte))
   const maintenant = await $.clock.now()
   if (lue === undefined) {
