@@ -186,6 +186,17 @@ essai('faire glisser la vue ne choisit rien ; un clic dans le vide non plus, et 
   await cliquer(p, [ici, haut], { rang: 2, vers: [ici + 40, haut] }); assert.deepEqual(await p.faire(() => demandes), [])
 })
 
+essai('téléphone : toucher un androïde ouvre le détail de sa tâche, faire glisser la vue n’ouvre rien', { tel: true, calme: true, largeur: 412, hauteur: 800 }, async p => {
+  const toucher = async (ici, vers) => {
+    const geste = (type, points) => p.dire('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y })) })
+    await geste('touchStart', [ici]); if (vers) await geste('touchMove', [vers]); await geste('touchEnd', []); await p.faire(() => aide.dodo(400))
+  }
+  const [titre, [chef]] = Object.entries(await androides(p)).find(([, [[x, y]]]) => x > 60 && x < 350 && y > 150 && y < 600)
+  assert.equal(await p.faire((x, y) => document.elementFromPoint(x, y).tagName, ...chef), 'CANVAS')
+  await toucher(chef, [chef[0] + 60, chef[1]]); assert.equal(await choisie(p), null, 'glisser')
+  await toucher((await androides(p))[titre][0]); assert.equal(await choisie(p), titre)
+})
+
 // La page peut rester ouverte toute la journée à côté d'un autre travail de la carte graphique.
 for (const [ou, taille] of [['ordinateur', {}], ['téléphone', { tel: true, largeur: 412, hauteur: 800 }]])
   essai(`${ou} : la vue dessine moitié moins quand on n’y touche pas, sans perdre en finesse`, taille, async p => {
