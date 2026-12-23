@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { EtatApplication, Journal, Nuage } from '../types'
-import { composerEtat } from '../hooks/veille'
+import { composerEtat, memeEtat } from '../hooks/veille'
 import { lireLesAffichages } from '../hooks/journal'
 import { etatDuNuage, lignesDuNuage, lireLeNuage, repereDe, suivreLeNuage } from '../hooks/nuage'
 import { avancer, bailDe, DEPART, demarrer, listeDuCompte, monde, PATIENCE, rangee, REGLE } from './monde'
@@ -144,6 +144,9 @@ test('la page reçoit le compte et l’heure de la liste ; dans le doute, rien d
   const de = { groupes: [], cachees: { groupes: [], conversations: [], noms: [] }, retenues: new Set<string>(), maintenant: 9000 }
   const nuage = { luLe: 8000, auRepos: 3, lignes: [{ id: 'nuage_aaaaaa', etat: 'working' as const, depuis: 1, vivante: true, creee: 1 }] }
   expect(composerEtat([], { ...de, nuage })).toMatchObject({ auRepos: 0, nuage: { luLe: 8000, auRepos: 3 }, sessions: [{ id: 'nuage_aaaaaa' }] })
+  // La même liste relue une minute plus tard : rien à réécrire.
+  const [lue, relue, autre] = [nuage, { ...nuage, luLe: 8999 }, { ...nuage, auRepos: 4 }].map(une => composerEtat([], { ...de, nuage: une }))
+  expect([memeEtat(lue, relue!), memeEtat(lue, autre!)]).toEqual([true, false])
   const doute = composerEtat([], { ...de, nuage, enDoute: true })
   expect(doute.sessions).toEqual([])
   expect('nuage' in doute).toBe(false)
