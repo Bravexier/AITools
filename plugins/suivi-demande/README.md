@@ -1,6 +1,6 @@
 # suivi-demande
 
-Montre dans **une seule page** toutes les conversations Claude Code en cours et leurs équipes d'agents : qui travaille, ce qui vous attend, ce qui est à lire. La page se remplit seule, sans jeton ni rappel aux sessions.
+Montre dans **une seule page** toutes les conversations Claude Code en cours, sessions cloud comprises, et leurs équipes d'agents : qui travaille, ce qui vous attend, ce qui est à lire. La page se remplit seule, sans jeton ni rappel aux sessions.
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
 - **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation. Un double clic sur un robot l'ouvre directement, où qu'il soit : sur sa tuile, dans une équipe, dans le détail ou en 3D.
@@ -25,7 +25,7 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
    /plugin install suivi-demande --marketplace Bravexier/AITools
    ```
 
-   Pour les sessions cloud, voir le [README du dépôt](../../README.md).
+   Les sessions cloud se voient alors aussi, sans leur plan ni leur équipe : voir [Sessions cloud](#sessions-cloud).
 2. Créer la page : un Artifact fait des fichiers de `page/` et de son dossier `decors/` (tous sauf `exemple.js` et `adaptateur.test.mjs`), avec la capacité `desktop`, pour la fenêtre à part, et la capacité `db`, avec une règle « propriétaire seul », en lecture comme en écriture, sur `app` et sur `sessions`. Demandez-le à Claude.
 3. Régler le plugin, dans ses options ou dans `~/.claude/settings.json` :
 
@@ -52,6 +52,7 @@ Une conversation prend le plugin à son démarrage. Avant cela, la page montre s
 - Un groupe nommé dans `caches` le reste s'il est renommé, ou recréé sous le même nom.
 - Une conversation lancée par une conversation cachée l'est aussi, même rangée ailleurs.
 - Dans le doute (application muette, groupe pas encore connu), la conversation n'est pas montrée.
+- L'ordinateur ne sait pas dans quel groupe est une session cloud : `caches` ne peut pas la nommer. Elle se montre donc sans son titre. `/suivi cloud titres` les donne tous, `/suivi cloud non` retire toutes ces sessions.
 - Une conversation ouverte peut garder l'ancien réglage : après avoir changé `caches`, redémarrer celles qui le sont. Pour cacher sans attendre, `/suivi cacher groupe` vaut aussitôt pour toutes.
 
 ## Ce qui sort de l'ordinateur
@@ -60,7 +61,8 @@ Vers la page, que vous seul pouvez ouvrir :
 
 - pour chaque conversation qui n'est pas au repos : titre, groupe, état et dates ;
 - pour une conversation dans un groupe : son plan, sa question en attente, le type et la mission de ses agents ;
-- le nombre de conversations au repos et la limite de la semaine.
+- pour une session cloud qui travaille, attend, a fini ou s'est affichée dans l'application, huit jours au plus : son état, ses dates et, si l'application l'a déjà affichée, son identifiant sur claude.ai ; son titre après `/suivi cloud titres` seulement ;
+- le nombre de conversations et de sessions cloud au repos, et la limite de la semaine.
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
 
@@ -73,10 +75,14 @@ Une seule chose fait le chemin inverse : demander une conversation, par « Ouvri
 | `/suivi cacher groupe` | Cache tout son groupe |
 | `/suivi montrer` | Lève ce que ces commandes ont caché, pas ce que `caches` nomme |
 | `/suivi clore` | Clôt la demande déclarée |
+| `/suivi cloud` | Montre les sessions cloud sans leur titre : c'est le réglage de départ |
+| `/suivi cloud titres` | Les montre toutes avec leur titre |
+| `/suivi cloud non` | N'en montre aucune, et ne les lit plus |
 
 ## Comment elle se remplit
 
 - **État** : une session élue parmi celles qui sont ouvertes lit la liste des conversations toutes les 10 s et écrit `app/etat` s'il a changé, au moins une fois par minute. Si elle s'arrête, une autre prend la suite. Une page sans nouvelles depuis 3 minutes le dit et ne montre plus personne au travail.
+- **Sessions cloud** : la même session élue demande une fois par minute la liste des sessions du compte (outil `ListAgents`), la seule qui dise si une session cloud travaille. Le journal de l'application, `%LOCALAPPDATA%\Claude\logs\main*.log`, donne l'identifiant de celles qu'elle a affichées : de quoi les ouvrir, et savoir lesquelles ont été lues. Une session cloud qui ne paraît plus dans une liste incomplète reste montrée dix minutes au plus.
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
 - **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application ou dans une fenêtre à part, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. Claude refuse ce lien à une page, où qu'elle soit ouverte, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
@@ -111,7 +117,14 @@ Un fichier absent, en cours d'écriture ou invalide ne change rien : la dernièr
 
 ## Sessions cloud
 
-Une session cloud n'est pas dans l'application : elle écrit elle-même son titre et son état. Elle n'apparaît que si son environnement donne :
+L'ordinateur voit celles que donne la liste du compte, mais de loin : au travail, en attente, à lire ou au repos. Il ouvre celles que son application a déjà affichées ; pour les autres, la page mène à la liste de claude.ai/code. Sous un autre système que Windows, il n'a l'identifiant d'aucune.
+
+Pour voir aussi leur plan et leur équipe, le suivi s'installe dans le cloud : une session y écrit elle-même sa fiche, que la page réunit à ce que l'ordinateur en dit. Deux chemins :
+
+- le script de démarrage de l'environnement cloud : voir le [README du dépôt](../../README.md) ;
+- le compte, pour toutes ses sessions cloud neuves : ajouter ce marketplace puis le plugin sur claude.ai/customize/plugins, d'après la [documentation de Claude Code](https://code.claude.com/docs/en/discover-plugins). Pas encore essayé.
+
+Dans les deux cas, une session n'écrit sa fiche que si son environnement donne :
 
 - `SUIVI_PAGE` : l'adresse de la page. Ne la mettez pas dans un environnement à garder privé : `caches` ne s'y applique pas ;
 - `SUIVI_DOMAINE` : le groupe où la ranger ; à défaut, le nom du dépôt.
@@ -147,11 +160,14 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
   - dans l'application du téléphone, la page écrit le chemin : l'onglet Code, puis le titre à choisir ;
   - dans un onglet de navigateur, « Ouvrir Claude Code » mène à la liste des conversations, et la page dit laquelle choisir. Sur un ordinateur, elle donne aussi l'adresse à coller dans la barre du navigateur, qui ouvre la conversation dans l'application ;
   - dans une fenêtre de navigateur sans onglets, celle d'un raccourci `--app=<adresse de la page>`, « Ouvrir la conversation » passe par l'ordinateur, comme dans l'application. Ce raccourci se pose sur l'ordinateur des conversations : c'est là qu'elles s'ouvrent, où que soit la fenêtre ;
+  - une session cloud a, elle, une adresse `https` : là où rien ne passe par l'ordinateur, « Ouvrir la conversation » y mène tout droit, si son identifiant est connu ;
   - un double clic sur un robot, son estrade, son enseigne ou son hologramme ouvre la conversation de sa tâche là où ce bouton passe par l'ordinateur. Ailleurs, il n'ouvre que le détail.
 - Répondre depuis un autre appareil demande que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
 - L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Elles s'affichent aussi sur un téléphone Android ; si la page y reste vide dans l'application, l'ouvrir dans le navigateur.
 - Un décor de la vue 3D peut ne pas tenir sur un appareil : mémoire graphique trop courte, programme refusé. Le Toit de nuit le remplace, la page le dit, et le menu permet de le réessayer. S'il a fait tomber la page, c'est à la visite suivante.
 - La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
+- D'une session cloud, l'application dit seulement si elle travaille, attend ou se repose : un échec ne se distingue pas d'une fin. Sa durée compte à partir du moment où l'ordinateur l'a vue.
+- Une session cloud finie reste « à lire » jusqu'à ce que l'application de l'ordinateur l'affiche, un jour au plus : lue sur un téléphone ou dans un navigateur, elle ne le dit pas. Un travail commencé et fini entre deux lectures (une minute, ou tout le temps où l'ordinateur est éteint) passe inaperçu : la session reste comptée au repos.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
 - Il faut le moteur de l'application de bureau (essayé avec la 2.1.354). Le `claude` de terminal 2.1.309 ne charge pas le plugin.
@@ -182,4 +198,4 @@ node --test plugins/suivi-demande/tests/navigateur/vue3d.mjs
 node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
 ```
 
-La page se regarde aussi sans compte, avec des données inventées : ouvrir `page/index.html` dans un navigateur (`?n=20` pour vingt tâches, `?vieux` pour un ordinateur éteint, `?cloud` pour une session cloud).
+La page se regarde aussi sans compte, avec des données inventées : ouvrir `page/index.html` dans un navigateur (`?n=20` pour vingt tâches, `?vieux` pour un ordinateur éteint, `?cloud` pour des sessions cloud).

@@ -13,12 +13,14 @@ import type {
   Groupe,
   Installation,
   JaugeSemaine,
+  Journal,
+  Nuage,
   Signal,
   SousTache,
   Suivi,
 } from '../types'
 
-import { appeler, ecrire, effacer, lire, lister } from './base'
+import { appeler, appelerOutil, ecrire, effacer, lire, lister } from './base'
 import { consigne, OUTIL, REGLAGES, schema } from './consigne'
 import {
   estInstallee,
@@ -32,6 +34,8 @@ import {
   sousTaches,
 } from './demande'
 import { aQuelqueChoseADire, composerFiche, estAuTravail } from './fiche'
+import { releverLeJournal } from './journal'
+import { lignesDuNuage, lireLeNuage, repereDe, suivreLeNuage } from './nuage'
 import { nombre, texte } from './outils'
 import { estOuvrable, lienDe, lireOuverture, sertEncore } from './ouverture'
 import { aAvance, estDuProprietaire, estInachevee, finirListe, lireFin, lireListe } from './plan'
@@ -44,6 +48,7 @@ import {
   lireConversations,
   lireGroupes,
   lireJaugeSemaine,
+  lireJson,
   memeEtat,
   prendreBail,
 } from './veille'
@@ -282,8 +287,16 @@ const estInterdite = async ($: EngineInterface, une: Conversation, cachees: Cach
   return false
 }
 
-/** Ce que `/suivi cacher` a gardé, tel quel : s'il change avant l'envoi, ce qui allait partir n'en a plus le droit. */
-const empreinteDesGardees = async ($: EngineInterface) => JSON.stringify(await $.store.get('cachees'))
+/** Ce que la page montre des sessions cloud : leur état seul, leur titre aussi, ou rien. */
+type ReglageDuNuage = 'oui' | 'titres' | 'non'
+const reglageDuNuage = async ($: EngineInterface): Promise<ReglageDuNuage> => {
+  const garde = await $.store.get('nuage')
+
+  return garde === 'titres' || garde === 'non' ? garde : 'oui'
+}
+
+/** Ce que `/suivi` a gardé, tel quel : s'il change avant l'envoi, ce qui allait partir n'en a plus le droit. */
+const empreinteDesGardees = async ($: EngineInterface) => JSON.stringify([await $.store.get('cachees'), await $.store.get('nuage')])
 
 const refusDesCachees = (inconnus: readonly string[]) =>
   inconnus.length > 0
@@ -341,6 +354,15 @@ const domaineDuCloud = async ($: EngineInterface) =>
   texte(await $.env.get('SUIVI_DOMAINE').catch(() => undefined)) ??
   (await $.session.root().catch(() => '')).split(/[\\/]/).filter(Boolean).at(-1) ??
   'Cloud'
+
+/** L'identifiant que porte l'adresse de cette session cloud sur claude.ai, et le repère par lequel le PC la voit. */
+const identiteDuCloud = async ($: EngineInterface) => {
+  const lu = texte(await $.env.get('CLAUDE_CODE_REMOTE_SESSION_ID').catch(() => undefined))
+  const id = /^cse_([0-9A-Za-z]+)$/.exec(lu ?? '')?.[1]
+  const session = `session_${id}`
+
+  return id === undefined ? {} : { session, repere: await repereDe(session) }
+}
 
 let dernierBrut = ''
 let dernierEnvoi = ''
@@ -415,6 +437,7 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
     return (dernierDetail = CACHEE)
   }
   const { agentType } = (await $.session.info().catch(() => ({}))) as { agentType?: string }
+  const identite = un.estCloud ? await identiteDuCloud($) : {}
   const fiche = composerFiche({
     suivi: etat,
     agents: equipe,
@@ -426,6 +449,7 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
         titre: etat.demande?.but ?? etat.liste?.intro ?? etat.dernierBut ?? 'Session cloud',
         domaine: await domaineDuCloud($),
         etat: tour.estActif || equipe.some(estAuTravail) ? ('working' as const) : ('unread' as const),
+        ...identite,
       },
     }),
     estAllegee: estNue,
@@ -459,6 +483,11 @@ let jauge: JaugeSemaine | undefined
 let groupesLus = -Infinity
 let jaugeLue = -Infinity
 let creations: Record<string, number> = {}
+
+let nuage: Nuage | undefined
+let journal: Journal = { lus: {}, vues: {} }
+let nuageLu = -Infinity
+let nuageGarde = { empreinte: '', le: -Infinity }
 
 /** Le numéro du dernier clic servi : la page attend ce mot pour savoir que la conversation s'est ouverte. */
 let ouverte: string | undefined
@@ -594,6 +623,8 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
     estVeilleur = true
     avant = (await $.store.get('veille:etat')) as EtatApplication | undefined
     creations = ((await $.store.get('veille:creations')) as Record<string, number> | undefined) ?? {}
+    nuage = (await $.store.get('veille:nuage')) as Nuage | undefined
+    journal = ((await $.store.get('veille:journal')) as Journal | undefined) ?? journal
   }
 
   const reponse = await appeler($, APPLICATION, 'list_sessions', { limit: 100 })
@@ -628,6 +659,11 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
   const toutes = await avecLesMeres($, [soi, ...liste.filter(une => une.id !== soi.id)], maintenant)
   if (soi.creee !== undefined) creations[soi.id] ??= soi.creee
   const ouvre = (await lanceur($)) !== undefined
+  const reglage = await reglageDuNuage($)
+  const duNuage =
+    nuage === undefined || nuage.luLe === 0 || reglage === 'non'
+      ? undefined
+      : { luLe: nuage.luLe, ...lignesDuNuage(nuage, journal, { avecTitres: reglage === 'titres', maintenant }) }
   const cles = await $.store.keys()
   const retenues = new Set(cles.filter(cle => cle.startsWith('retenue:')).map(cle => cle.slice('retenue:'.length)))
   const composer = () =>
@@ -642,6 +678,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       ...(avant !== undefined && { avant }),
       ...(jauge !== undefined && { jauge }),
       ...(ouverte !== undefined && { ouverte }),
+      ...(duNuage !== undefined && { nuage: duNuage }),
     })
   let etat = composer()
   // La liste ne donne pas la date de création : elle se lit une fois par conversation, quelques-unes par passage.
@@ -676,6 +713,41 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
   return souci
 }
 
+/** Le PC garde ce qu'il sait du cloud pour le veilleur suivant : à chaque changement, sinon toutes les cinq minutes. */
+const garderLeNuage = async ($: EngineInterface, suite: Nuage, maintenant: number) => {
+  nuage = suite
+  const { luLe: _luLe, sessions, ...reste } = suite
+  const sansHeure = Object.entries(sessions).map(([ref, { vueLe: _vueLe, ...une }]) => [ref, une])
+  const empreinte = JSON.stringify([reste, sansHeure, journal.vues, journal.affichee])
+  if (empreinte === nuageGarde.empreinte && maintenant - nuageGarde.le < JAUGE_MS) return
+  nuageGarde = { empreinte, le: maintenant }
+  await $.store.set('veille:journal', journal)
+  await $.store.set('veille:nuage', suite)
+}
+
+/**
+ * Les sessions cloud. L'application ne les donne pas avec ses conversations,
+ * mais la liste des sessions du compte dit de chacune si elle travaille. À
+ * part de la veille : cette liste vient du réseau, et peut ne jamais répondre.
+ */
+const guetterLeNuage = async ($: EngineInterface) => {
+  if (!estVeilleur || (await $.clock.now()) - nuageLu < MINUTE) return
+  nuageLu = await $.clock.now()
+  const reglage = await reglageDuNuage($)
+  if (reglage === 'non') return
+  const reponse = await appelerOutil($, 'ListAgents')
+  // `/suivi cloud` a changé pendant que la liste arrivait : elle ne vaut plus.
+  if ((await reglageDuNuage($)) !== reglage) return
+  const lue = reponse.estErreur ? undefined : lireLeNuage(lireJson(reponse.texte))
+  const maintenant = await $.clock.now()
+  if (lue === undefined) {
+    const souci = `la liste du compte ne se lit pas (${reponse.estErreur ? reponse.texte : 'réponse inconnue'})`
+    return garderLeNuage($, { ...(nuage ?? { luLe: 0, sessions: {}, mots: [] }), souci }, maintenant)
+  }
+  journal = await releverLeJournal($, journal)
+  await garderLeNuage($, suivreLeNuage(nuage, lue, { journal, avecTitres: reglage === 'titres', maintenant }), maintenant)
+}
+
 let prochainGuet = -Infinity
 
 /**
@@ -693,13 +765,15 @@ const guetterLesClics = async ($: EngineInterface) => {
   const { clic, ...ouverture } = lireOuverture(lu ?? {})
   prochainGuet = maintenant + (lu === undefined ? SOUFFLE_MS : sertEncore(ouverture, maintenant) ? 0 : GUET_MS)
   if (clic === undefined || !estOuvrable(clic, avant, maintenant)) return
+  const lien = await lienDe(clic.id, journal)
+  if (lien === undefined) return
   // Réservé dans la mémoire du PC : ni la lecture suivante, ni une autre session, ni un rechargement ne le rejouent.
   const { value, version } = await $.store.get('clic', { isVersioned: true })
   if (value === clic.numero || !(await $.store.set('clic', clic.numero, { ifVersion: version })).isSet) return
   // Sans l'attendre : un clic suivant ne doit pas patienter derrière lui. Son code de sortie ne dit rien :
   // l'explorateur rend 1 même quand le lien s'est ouvert.
   void (async () => {
-    await $.process.run([programme, lienDe(clic.id)])
+    await $.process.run([programme, lien])
     ouverte = clic.numero
     // Par le chemin habituel, qui relit ce qui est caché : réécrire le dernier état connu pourrait remontrer un titre.
     await veiller($, true)
@@ -751,6 +825,17 @@ const guetterLInstallation = async ($: EngineInterface) => {
   }
 }
 
+/** Ce qu'il en est des sessions cloud, pour `/suivi` : lu dans la mémoire du PC, une autre conversation veille peut-être. */
+const etatDuCloud = async ($: EngineInterface) => {
+  const reglage = await reglageDuNuage($)
+  if (reglage === 'non') return 'pas montrées (`/suivi cloud` les montre)'
+  const { luLe = 0, sessions = {}, mots = [], souci } = ((await $.store.get('veille:nuage')) ?? {}) as Partial<Nuage>
+  if (souci !== undefined) return souci
+  if (luLe === 0) return 'pas encore lues'
+
+  return `${Object.keys(sessions).length} connues, ${reglage === 'titres' ? 'avec' : 'sans'} leur titre ; états reçus : ${mots.join(', ') || 'aucun'}`
+}
+
 const etatDuSuivi = async ($: EngineInterface) => {
   const adresse = await adresseDeLaPage($)
   if (adresse === undefined) return 'Aucune page réglée : donne son adresse au réglage `page` du plugin.'
@@ -762,7 +847,7 @@ const etatDuSuivi = async ($: EngineInterface) => {
   return [
     `Page : ${adresse}`,
     `Cette conversation : ${await mettreAJour($)}.`,
-    ...(estCloud ? [] : [`Liste des conversations : ${souci ?? 'à jour'}.`]),
+    ...(estCloud ? [] : [`Liste des conversations : ${souci ?? 'à jour'}.`, `Sessions cloud : ${await etatDuCloud($)}.`]),
     `Lecture de l’application : ${bail === undefined || bail.jusqua < (await $.clock.now()) ? 'personne en ce moment' : bail.par === (await identifiant($)) ? 'cette conversation' : 'une autre conversation'}.`,
     estCloud
       ? 'Cachées : dans le cloud, seule `/suivi cacher` cache, et cette session seulement.'
@@ -811,6 +896,24 @@ const reglerLesCachees = async ($: EngineInterface, ordre: string): Promise<stri
   return `Cette conversation s’affiche de nouveau dans la page${suite.groupes.length < gardees.groupes.length ? ', avec tout son groupe' : ''}.`
 }
 
+/** `/suivi cloud`, `cloud titres`, `cloud non` : tout ou rien, la liste du compte ne dit pas à quel groupe appartient une session. */
+const reglerLeNuage = async ($: EngineInterface, reglage: ReglageDuNuage): Promise<string> => {
+  if ((await read($, cadre)).estCloud) return 'À taper dans une conversation du PC : c’est lui qui montre les sessions cloud.'
+  await $.store.set('nuage', reglage)
+  nuageLu = -Infinity
+  if (reglage === 'non') {
+    nuage = undefined
+    nuageGarde = { empreinte: '', le: -Infinity }
+    await $.store.delete('veille:nuage')
+  }
+  const souci = await veiller($, true)
+  const encore = souci === undefined ? '' : ` La page n’est pas encore corrigée (${souci}) : nouvel essai dans quelques secondes.`
+  if (reglage === 'non') return `Les sessions cloud ne sont plus dans la page.${encore}`
+  if (reglage === 'titres') return `Les sessions cloud s’affichent avec leur titre, toutes : il arrive dans la minute. \`/suivi cloud\` le retire.${encore}`
+
+  return `Les sessions cloud s’affichent sans leur titre.${encore}`
+}
+
 /** Un travail programmé : une date ISO avec son fuseau, sinon elle serait lue à l'heure de la machine. */
 const lireReprise = (valeur: unknown) => {
   const brute = texte(valeur)
@@ -835,8 +938,9 @@ export const register: Register = (on, options) => {
     })
     await $.command.register({
       name: 'suivi',
-      description: 'Donner la page de suivi ; `cacher`, `cacher groupe` ou `montrer` cette conversation ; `clore` la demande',
-      argumentHint: '[cacher | cacher groupe | montrer | clore]',
+      description:
+        'Donner la page de suivi ; `cacher`, `cacher groupe` ou `montrer` cette conversation ; `clore` la demande ; sessions cloud : `cloud`, `cloud titres`, `cloud non`',
+      argumentHint: '[cacher | cacher groupe | montrer | clore | cloud | cloud titres | cloud non]',
     })
 
     let battement = 0
@@ -869,6 +973,16 @@ export const register: Register = (on, options) => {
           estAuGuet = false
         })
     })
+    let estAuNuage = false
+    $.clock.every(BATTEMENT_MS, () => {
+      if (estAuNuage) return
+      estAuNuage = true
+      void guetterLeNuage($)
+        .catch(() => undefined)
+        .finally(() => {
+          estAuNuage = false
+        })
+    })
 
     return next(e)
   })
@@ -896,6 +1010,8 @@ export const register: Register = (on, options) => {
       return { text: 'Demande close.' }
     }
     if (ordre === 'cacher' || ordre === 'cacher groupe' || ordre === 'montrer') return { text: await reglerLesCachees($, ordre) }
+    const cloud = ({ cloud: 'oui', 'cloud titres': 'titres', 'cloud non': 'non' } as const)[ordre]
+    if (cloud !== undefined) return { text: await reglerLeNuage($, cloud) }
 
     return { text: await etatDuSuivi($) }
   })

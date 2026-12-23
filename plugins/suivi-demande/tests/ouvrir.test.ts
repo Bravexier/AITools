@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { EtatApplication } from '../types'
-import { ATELIER, COFFRE, DEPART, PATIENCE, REGLE, avancer, conversation, demarrer, monde } from './monde'
+import { repereDe } from '../hooks/nuage'
+import { lienDe } from '../hooks/ouverture'
+import { ATELIER, bailDe, COFFRE, DEPART, PATIENCE, REGLE, avancer, conversation, demarrer, listeDuCompte, monde, rangee } from './monde'
 import type { Monde } from './monde'
 
 const VOISINE = 'local_00000000-0000-4000-8000-00000000000a'
@@ -134,7 +136,7 @@ test('la base refuse : elle n’est pas harcelée', REGLE, async ($, on) => {
 })
 
 test('une session qui ne veille pas ne lit pas la page', REGLE, async ($, on) => {
-  const un = monde(on, unPc({ memoire: { 'veille:bail': { par: 'local_b', jusqua: DEPART + 60_000 } } }))
+  const un = monde(on, unPc({ memoire: { 'veille:bail': bailDe('local_b', DEPART + 60_000) } }))
   await demarrer($)
   cliquer(un, DEPART, { id: VOISINE })
   await avancer(un.temps, 10_000)
@@ -153,6 +155,41 @@ for (const plateforme of ['macos', 'linux', undefined]) {
     expect(un.lances).toEqual([])
   })
 }
+
+test('une session cloud s’ouvre par l’identifiant que le PC a retenu, jamais par celui que donne le clic', REGLE, async ($, on) => {
+  const session = 'session_01AbCdEfGhJkMnPqRsTuVwXy'
+  const repere = await repereDe(session)
+  const un = monde(
+    on,
+    unPc({
+      nuage: () => listeDuCompte([repere, 'bbbbbb', 'cccccc'].map(ref => rangee(ref, 'busy'))),
+      memoire: { 'veille:journal': { lus: {}, vues: { [repere]: { session, le: 1 }, cccccc: { session: 'session_01AutreQueSonRepere', le: 1 } } } },
+    }),
+  )
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(etatDe(un).sessions.filter(une => une.id.startsWith('nuage_')).length).toBe(3)
+  let maintenant = DEPART + 20_000
+  const essayer = async (id: string) => {
+    cliquer(un, maintenant, { id, numero: `n${maintenant}` })
+    await avancer(un.temps, 6000)
+    maintenant += 6000
+  }
+  // Jamais affichée ici, mal retenue, absente de la page, ou mal nommée.
+  for (const id of ['nuage_bbbbbb', 'nuage_cccccc', 'nuage_dddddd', session, `nuage_${repere}/../x`, `nuage_${repere} & calc.exe`]) await essayer(id)
+  expect(un.lances).toEqual([])
+  await essayer(`nuage_${repere}`)
+  expect(un.lances).toEqual([['D:\\Systeme\\explorer.exe', `claude://claude.ai/epitaxy/${session}`]])
+  expect(etatDe(un).ouverte).toBe(`n${maintenant - 6000}`)
+})
+
+test('le lien d’une session cloud : un nom et un identifiant bien formés, et l’empreinte du second redonne le premier', async () => {
+  const [bon, piege] = ['session_01AbCdEfGhJkMnPqRsTuVwXy', 'session_01AbCdEfGhJk&calc.exe']
+  const [repere, repereDuPiege] = [await repereDe(bon), await repereDe(piege)]
+  const journal = { lus: {}, vues: { [repere]: { session: bon, le: 1 }, [repereDuPiege]: { session: piege, le: 1 }, cccccc: { session: bon, le: 1 } } }
+  expect(await lienDe(`nuage_${repere}`, journal)).toBe(`claude://claude.ai/epitaxy/${bon}`)
+  for (const id of [`nuage_${repereDuPiege}`, 'nuage_cccccc', 'nuage_dddddd']) expect([id, await lienDe(id, journal)]).toEqual([id, undefined])
+})
 
 test('dans le cloud : rien à ouvrir', PATIENCE, async ($, on) => {
   const un = monde(on, unPc({ estCloud: true }))

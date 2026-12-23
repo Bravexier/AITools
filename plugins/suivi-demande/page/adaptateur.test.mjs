@@ -15,6 +15,10 @@ const actif = { principal: { estActif: true, debutTour: T - 2 * MIN } }
 const agent = (statut, plus = {}) => ({ id: 'x', type: 'peintre', description: 'K1 : le fond', statut, debut: T - 9 * MIN, ...plus })
 const signal = texte => ({ texte, depuis: T - 30 * MIN, origine: 'question' })
 const plan = { liste: { depuis: T - JOUR, etapes: [{ titre: 'Lire', etat: 'faite' }, { titre: 'Écrire', etat: 'en_cours', debut: T - 7 * MIN }] } }
+/** Une session cloud, telle que le PC la voit de loin. */
+const SESSION = 'session_01AbCdEfGhJkMnPqRsTuVwXy'
+const nuage = (etat, plus = {}) => ({ id: 'nuage_aaaaaa', etat, depuis: T - 5 * MIN, creee: T - 9 * MIN, vivante: true, ...plus })
+const duCloud = (lignes, fiches = {}, luLe = T - 30_000) => tachesDe(app(lignes, { nuage: { luLe, auRepos: 2 } }), fiches, T)
 const une = (l, f, t = T, a = {}) => tachesDe(app([l], a), f ? { [l.id]: f } : {}, t)[0]
 const etat = (l, f, t, a) => une(l, f, t, a)?.etat
 
@@ -70,11 +74,58 @@ test('une fiche sans ligne n’est jamais montrée ; le cloud, lui, se présente
   assert.deepEqual(tachesDe(null, {}, T), [])
 })
 
+test('une session cloud vue par le PC : son état seul, et son titre s’il est donné', () => {
+  const [t] = duCloud([nuage('working')])
+  assert.deepEqual([t.etat, t.titre, t.aTitre, t.domaine, t.sansGroupe, t.nuage, t.aFiche], ['travail', 'Session cloud', false, 'Cloud', false, true, false])
+  assert.deepEqual([t.lien, t.session], [null, null], 'le PC ne sait pas l’ouvrir')
+  assert.deepEqual(['needs_input', 'unread', 'idle'].map(e => duCloud([nuage(e)])[0]?.etat), ['attente', 'fini', undefined])
+  const [connue] = duCloud([nuage('working', { session: SESSION, titre: 'Ranger le grenier' })])
+  assert.deepEqual([connue.lien, connue.session, connue.titre, connue.aTitre], ['nuage_aaaaaa', SESSION, 'Ranger le grenier', true])
+  for (const session of ['session_1', SESSION + '/../x', 'javascript:alert(1)', 42]) assert.deepEqual([duCloud([nuage('working', { session })])[0].lien, duCloud([nuage('working', { session })])[0].session], [null, null])
+  assert.deepEqual([une(ligne('working')).nuage, une(ligne('working')).aTitre], [false, true])
+})
+
+test('une session cloud finie et lue sur le PC : sa fiche ne la garde pas à lire, sauf si elle attend encore', () => {
+  const lue = plus => duCloud([nuage('idle', { session: SESSION })], { cloud_1: fiche({ source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin', repere: 'aaaaaa', etat: 'unread', ...plus }) })
+  assert.deepEqual(lue(), [])
+  assert.deepEqual(lue({ attente: signal('Bleu ou vert ?') }).map(t => [t.id, t.lien, t.etat, t.attente]), [['nuage_aaaaaa', 'nuage_aaaaaa', 'attente', 'Bleu ou vert ?']])
+  assert.deepEqual(lue(plan).map(t => t.etat), ['pause'])
+})
+
+test('au repos d’après le PC, son équipe ne travaille que si sa fiche vient de le dire', () => {
+  const vue = (etat, majLe) => duCloud([nuage(etat)], { cloud_1: fiche({ source: 'cloud', titre: 'x', domaine: 'y', repere: 'aaaaaa', etat: 'working', agents: [agent('running')], majLe }) })[0]
+  assert.deepEqual([vue('unread', T - MIN), vue('unread', T - 4 * MIN), vue('working', T - 4 * MIN)].map(t => [t.etat, t.agents[0].etat]), [['travail', 'travail'], ['fini', 'repos'], ['travail', 'travail']])
+})
+
+test('son titre est celui de l’application s’il est donné, sinon celui de sa fiche', () => {
+  const de = plus => duCloud([nuage('working', plus)], { cloud_1: fiche({ source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin', repere: 'aaaaaa', etat: 'working' }) })[0].titre
+  assert.deepEqual([de(), de({ titre: 'Toiture' })], ['Réparer le toit', 'Toiture'])
+})
+
+test('la liste des sessions cloud ne vient plus : elles ne travaillent plus à l’écran, celles du PC si', () => {
+  assert.deepEqual(duCloud([ligne('working'), nuage('working'), nuage('unread', { id: 'nuage_bbbbbb' })], {}, T - 4 * MIN).map(t => [t.id, t.etat, t.fige]).sort(),
+    [['local_a', 'travail', null], ['nuage_aaaaaa', 'pause', 4], ['nuage_bbbbbb', 'fini', null]])
+})
+
+test('la ligne et la fiche d’une même session cloud ne font qu’une tâche', () => {
+  const cloud = { source: 'cloud', titre: 'Réparer le toit', domaine: 'Jardin', repere: 'aaaaaa', session: SESSION }
+  // Un `/clear` donne à la session une autre fiche : la plus récente la remplace.
+  const fiches = { cloud_1: fiche({ ...actif, ...plan, ...cloud, etat: 'unread', majLe: T - 5 * MIN }), cloud_2: fiche({ ...cloud, titre: 'Avant', etat: 'working', majLe: T - JOUR }) }
+  const lues = duCloud([nuage('working')], fiches)
+  assert.deepEqual(lues.map(t => [t.id, t.etat, t.titre, t.domaine, t.aFiche, t.sousTaches.length]), [['nuage_aaaaaa', 'travail', 'Réparer le toit', 'Jardin', true, 2]])
+  assert.deepEqual([lues[0].lien, lues[0].session], [null, SESSION], 'la fiche donne son adresse, mais le PC ne sait pas l’ouvrir')
+  assert.equal(duCloud([nuage('working', { session: SESSION })], fiches)[0].lien, 'nuage_aaaaaa')
+  assert.deepEqual(duCloud([], fiches).map(t => [t.id, t.etat, t.nuage]), [['nuage_aaaaaa', 'fini', true]], 'sans ligne, la fiche se présente seule, à la même place')
+  // Un repère mal formé ne réunit rien, et ne se perd pas.
+  assert.deepEqual(duCloud([nuage('working')], { cloud_1: fiche({ ...cloud, repere: 'aaaaaa"', etat: 'working' }) }).map(t => t.id).sort(), ['cloud_1', 'nuage_aaaaaa'])
+})
+
 test('l’ordre suit la barre latérale puis la création, jamais l’état', () => {
   const l = (id, groupe, creee, etat) => ligne(etat, { id, groupe, creee })
   const ordre = etats => tachesDe(app([l('local_1', 'Jardin', 1, etats[0]), l('local_2', undefined, 2, etats[1]), l('local_3', 'Atelier', 4, etats[2]), l('local_4', 'Atelier', 3, etats[3])]), {}, T).map(t => t.id)
   assert.deepEqual(ordre(['working', 'working', 'working', 'working']), ['local_4', 'local_3', 'local_1', 'local_2'])
   assert.deepEqual(ordre(['needs_input', 'failed', 'needs_input', 'unread']), ['local_4', 'local_3', 'local_1', 'local_2'])
+  assert.deepEqual(duCloud([ligne('working', { groupe: undefined }), nuage('working'), ligne('working', { id: 'local_b' })]).map(t => t.id), ['local_b', 'nuage_aaaaaa', 'local_a'], 'le cloud vient après les groupes')
 })
 
 test('titres : absent, sans groupe, avec du HTML', () => {
@@ -188,7 +239,6 @@ test('rejoindre une conversation : jamais un lien que l’endroit refuse', () =>
     assert.equal(ouvertureDe({ ...t, lien: 'local_a' }, { agent, tactile: false, parLePc: true }).genre, 'recherche', 'le PC refuserait cet identifiant')
     assert.deepEqual(ouvertureDe(t, { agent, tactile: false }), { genre: 'recherche', href: 'https://claude.ai/code/search' })
     assert.deepEqual(ouvertureDe(sansTitre, { agent, tactile: false }), { genre: 'rangee' }, 'sans titre, rien à chercher')
-    assert.deepEqual(ouvertureDe({ lien: null }, { agent, tactile: false, parLePc: true }), { genre: 'cloud' })
   }
   // Ailleurs, rien n'est demandé au PC des conversations : ce n'est pas forcément celui qu'on a devant soi.
   const liste = { genre: 'liste', href: 'https://claude.ai/code' }
@@ -200,6 +250,26 @@ test('rejoindre une conversation : jamais un lien que l’endroit refuse', () =>
     }
   }
   for (const faux of [null, 'local_a', id + '/../x', id + '"onclick="x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ lien: faux }, { agent: navigateur, tactile: false }), liste)
+})
+
+test('rejoindre une session cloud : le PC l’ouvre s’il la connaît, sinon son adresse, sinon la liste', () => {
+  const navigateur = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36', android = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/156.0.0.0 Mobile Safari/537.36'
+  const appli = { agent: navigateur.replace('Chrome/', 'Claude/19.1.0 Chrome/'), tactile: false, parLePc: true }, seule = { agent: navigateur, tactile: false, aPart: true, parLePc: true }
+  const liste = 'https://claude.ai/code', web = liste + '/' + SESSION
+  const connue = { nuage: true, lien: 'nuage_aaaaaa', session: SESSION }, parSaFiche = { ...connue, lien: null }, inconnue = { nuage: true, lien: null, session: null }
+  assert.deepEqual(ouvertureDe(connue, appli), { genre: 'relais', web })
+  assert.deepEqual(ouvertureDe(connue, seule), { genre: 'relais', href: liste, web })
+  for (const ou of [appli, seule]) {
+    assert.deepEqual(ouvertureDe(connue, { ...ou, parLePc: false }), { genre: 'web', href: web })
+    assert.deepEqual(ouvertureDe(parSaFiche, ou), { genre: 'web', href: web })
+    assert.deepEqual(ouvertureDe(inconnue, ou), { genre: 'cloud', href: liste })
+  }
+  for (const ou of [{ ...seule, aPart: false }, { ...seule, agent: android, tactile: true }]) {
+    assert.deepEqual(ouvertureDe(connue, ou), { genre: 'web', href: web }, 'rien n’est demandé au PC')
+    assert.deepEqual(ouvertureDe(inconnue, ou), { genre: 'cloud', href: liste })
+  }
+  for (const t of [connue, inconnue]) assert.deepEqual(ouvertureDe(t, { agent: android + ' Claude/1.261109.19', tactile: true, parLePc: true }), { genre: 'onglet' })
+  for (const session of ['session_1', SESSION + '/../x', 'javascript:alert(1)']) assert.deepEqual(ouvertureDe({ ...connue, session }, seule), { genre: 'cloud', href: liste })
 })
 
 test('dans une fenêtre à part du navigateur, le PC ouvre la bonne conversation', () => {

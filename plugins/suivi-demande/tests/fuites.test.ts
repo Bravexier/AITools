@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import { ecrire, effacer } from '../hooks/base'
 import { nettoyer } from '../hooks/outils'
 import type { EtatApplication, Fiche } from '../types'
-import { ATELIER, avancer, COFFRE, conversation, demarrer, DEPART, monde, OUTIL, PAGE, PATIENCE, PLAN, REGLE, tour } from './monde'
+import { ATELIER, avancer, bailDe, COFFRE, conversation, demarrer, DEPART, listeDuCompte, monde, OUTIL, PAGE, PATIENCE, PLAN, rangee, REGLE, tour } from './monde'
 
 /* Chaque cas a laissé, un jour, quelque chose de caché dans la page. */
 
@@ -20,7 +20,7 @@ const planifier = ($: Engine) => $.tool.call(ETAPES as never)
 const commander = ($: Engine, args: string) => $.command.run({ ...COMMANDE, args })
 const sorti = (un: LeMonde) => JSON.stringify(un.ecritures)
 /** Une autre session tient la veille pendant une heure : celle de l'essai ne relit pas seule son propre groupe. */
-const AUTRE_VEILLE = { par: 'local_z', jusqua: DEPART + 3_600_000 }
+const AUTRE_VEILLE = bailDe('local_z', DEPART + 3_600_000)
 
 test('d’un chemin il ne reste que le dernier nom, d’une clé rien ; le reste du texte est intact', () => {
   const cle = `gh${'p_'}${'a'.repeat(24)}`
@@ -119,10 +119,12 @@ test('un réglage devenu inconnu vide la page au lieu de la figer', { ...PATIENC
     autres: () => [conversation('local_b')],
     memoire: { 'ecrite:local_b': 'pleine', 'veille:etat': { forme: 2, vuLe: 1, groupes: ['Atelier'], auRepos: 0, sessions: [ligne] } },
     base: { 'app/etat': { version: 3, data: { sessions: [ligne] } }, 'sessions/local_b': { version: 1, data: { attente: 'privé' } } },
+    nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]),
   })
   await demarrer($)
-  await avancer(un.temps, 15_000)
+  await avancer(un.temps, 80_000)
   expect(application(un)).toMatchObject({ enDoute: true, sessions: [], groupes: [] })
+  expect('nuage' in application(un)).toBe(false)
   expect(un.base.has('sessions/local_b')).toBe(false)
   expect(fiche(un)).toBeUndefined()
 })
@@ -146,7 +148,7 @@ test('un groupe caché recréé sous le même nom l’est dès la première fich
   const un = monde(on, {
     moi: () => conversation('local_moi', { group: { id: 'cg-neuf', name: 'Coffre' } }),
     // Une autre session veille : celle-ci juge seule.
-    memoire: { 'veille:bail': { par: 'local_b', jusqua: DEPART + 3_600_000 }, 'caches:noms': { coffre: [COFFRE.id] } },
+    memoire: { 'veille:bail': bailDe('local_b', DEPART + 3_600_000), 'caches:noms': { coffre: [COFFRE.id] } },
   })
   await demarrer($)
   await tour($, 't1', { pendant: () => planifier($) })
@@ -162,7 +164,7 @@ test('/suivi cacher groupe : tout le groupe part tout de suite, même si une aut
   await demarrer($)
   await avancer(un.temps, 6000)
   expect(application(un).sessions).toHaveLength(3)
-  un.memoire.poser('veille:bail', { par: 'local_b', jusqua: DEPART + 3_600_000 })
+  un.memoire.poser('veille:bail', bailDe('local_b', DEPART + 3_600_000))
   un.memoire.poser('ecrite:local_b', 'pleine')
   un.base.set('sessions/local_b', { version: 1, data: { attente: 'privé' } })
   expect((await commander($, 'cacher groupe')).text).toBe('Tout ce groupe est caché de la page.')
@@ -408,6 +410,92 @@ test('une fiche dont le PC a perdu la trace est retrouvée dans la base et jugé
   await demarrer($)
   await avancer(un.temps, 90_000)
   expect([...un.base.keys()].filter(chemin => chemin.startsWith('sessions/')).sort()).toEqual(['sessions/cloud_neuf', MA_FICHE])
+})
+
+test('aucun titre de session cloud ne sort ni ne se garde sans qu’on le demande ; retiré, il part aussitôt', REGLE, async ($, on) => {
+  const un = monde(on, { nuage: () => listeDuCompte([rangee('aaaaaa', 'busy'), rangee('bbbbbb', 'idle')]) })
+  const laLigne = () => application(un).sessions.find(une => une.id === 'nuage_aaaaaa')
+  const garde = () => JSON.stringify(un.memoire.lire('veille:nuage'))
+  await demarrer($)
+  await avancer(un.temps, 80_000)
+  expect(laLigne()).toBeDefined()
+  expect(sorti(un)).not.toContain('Titre de aaaaaa')
+  expect(garde()).not.toContain('Titre de')
+
+  expect((await commander($, 'cloud titres')).text).toMatch(/avec leur titre/)
+  await avancer(un.temps, 20_000)
+  expect(laLigne()?.titre).toBe('Titre de aaaaaa')
+  // Au repos, elle n'est toujours que comptée.
+  expect(sorti(un)).not.toContain('Titre de bbbbbb')
+
+  expect((await commander($, 'cloud')).text).toMatch(/sans leur titre/)
+  expect(laLigne()).toBeDefined()
+  expect(laLigne()?.titre).toBeUndefined()
+  await avancer(un.temps, 20_000)
+  expect(garde()).not.toContain('Titre de')
+
+  await commander($, 'cloud titres')
+  await avancer(un.temps, 20_000)
+  expect((await commander($, 'cloud non')).text).toMatch(/plus dans la page/)
+  expect(laLigne()).toBeUndefined()
+  expect('nuage' in application(un)).toBe(false)
+  const lues = un.listes()
+  await avancer(un.temps, 130_000)
+  expect(un.listes()).toBe(lues)
+  expect(laLigne()).toBeUndefined()
+  expect(garde()).toBeUndefined()
+})
+
+test('`/suivi cloud non` tapé dans une autre conversation : celle qui veille retire aussi les sessions cloud', REGLE, async ($, on) => {
+  const un = monde(on, { nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]) })
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(sorti(un)).toContain('nuage_aaaaaa')
+  // L'autre n'a pas pu prendre la main : seul le réglage a changé.
+  un.memoire.poser('nuage', 'non')
+  await avancer(un.temps, 10_000)
+  expect(JSON.stringify(application(un))).not.toContain('nuage')
+})
+
+test('les titres du cloud retirés pendant que la liste commune voyage : elle n’arrive pas', REGLE, async ($, on) => {
+  let aSurprendre = true
+  const connue = { etat: 'working', depuis: 1, creee: 1, vueLe: DEPART, nom: 'Mes comptes' }
+  const un = monde(on, {
+    nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]),
+    memoire: { nuage: 'titres', 'veille:nuage': { luLe: DEPART, mots: ['busy'], sessions: { aaaaaa: connue } } },
+    // Déjà écrite avant ce démarrage : le premier envoi essuie un conflit, puis repart.
+    base: { 'app/etat': { version: 3, data: {} } },
+    pendant: (_op, chemin) => {
+      if (!aSurprendre || chemin !== 'app/etat') return
+      aSurprendre = false
+      un.memoire.poser('nuage', 'oui')
+    },
+  })
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(aSurprendre).toBe(false)
+  expect(application(un).sessions.some(une => une.id === 'nuage_aaaaaa')).toBe(true)
+  expect(sorti(un)).not.toContain('Mes comptes')
+})
+
+test('le cloud retiré pendant que la liste du compte arrive : rien n’en est montré ni gardé', REGLE, async ($, on) => {
+  const attentes: ((liste: unknown) => void)[] = []
+  const un = monde(on, { nuage: () => new Promise(resoudre => attentes.push(resoudre)) })
+  await demarrer($)
+  await avancer(un.temps, 15_000)
+  expect(attentes.length).toBe(1)
+  await commander($, 'cloud non')
+  attentes[0]?.(listeDuCompte([rangee('aaaaaa', 'busy')]))
+  await avancer(un.temps, 20_000)
+  expect(un.memoire.lire('veille:nuage')).toBeUndefined()
+  expect(application(un).sessions.some(une => une.id === 'nuage_aaaaaa')).toBe(false)
+})
+
+test('dans une session cloud, /suivi cloud renvoie au PC et ne change rien', PATIENCE, async ($, on) => {
+  const un = monde(on, { estCloud: true })
+  await demarrer($)
+  expect((await commander($, 'cloud titres')).text).toMatch(/À taper dans une conversation du PC/)
+  expect(un.memoire.lire('nuage')).toBeUndefined()
 })
 
 test('en cloud, /suivi cacher efface la fiche et fait taire la session ; montrer la ramène', PATIENCE, async ($, on) => {

@@ -4,11 +4,20 @@ import { couper, texte } from './outils'
 
 /** Le bail du veilleur dure 30 s ; celui qui le tient le prolonge à chaque passage. */
 export const BAIL_MS = 30_000
+/**
+ * Monte quand le veilleur écrit dans la page ce qu'une version plus ancienne
+ * ignore : une session à jour prend alors la place sans attendre que l'autre
+ * finisse. Un retour en arrière du plugin doit la monter lui aussi, sinon les
+ * sessions restées sur la version retirée la reprennent sans cesse.
+ */
+export const VERSION_BAIL = 1
 const ETATS_APP: readonly EtatApp[] = ['needs_input', 'failed', 'working', 'unread', 'idle']
 
-/** Le bail à écrire si cette session peut être le veilleur ; rien si une autre le tient encore. */
+/** Le bail à écrire si cette session peut être le veilleur ; rien si une autre, au moins aussi récente, le tient encore. */
 export const prendreBail = (bail: Bail | undefined, moi: string, maintenant: number): Bail | undefined =>
-  bail !== undefined && bail.par !== moi && bail.jusqua > maintenant ? undefined : { par: moi, jusqua: maintenant + BAIL_MS }
+  bail !== undefined && bail.par !== moi && bail.jusqua > maintenant && (bail.version ?? 0) >= VERSION_BAIL
+    ? undefined
+    : { par: moi, jusqua: maintenant + BAIL_MS, version: VERSION_BAIL }
 
 const groupeDe = (brut: unknown): Groupe | null | undefined => {
   if (brut === null) return null
@@ -43,7 +52,7 @@ const conversationDe = (brut: unknown): Conversation | undefined => {
   }
 }
 
-const lireJson = (contenu: string): unknown => {
+export const lireJson = (contenu: string): unknown => {
   try {
     return JSON.parse(contenu)
   } catch {
@@ -147,6 +156,8 @@ export const composerEtat = (
     enDoute?: boolean
     ouvre?: boolean
     ouverte?: string
+    /** Les sessions cloud à montrer, déjà choisies (voir `lignesDuNuage`). */
+    nuage?: { luLe: number; auRepos: number; lignes: readonly Ligne[] }
     maintenant: number
   },
 ): EtatApplication => {
@@ -178,6 +189,7 @@ export const composerEtat = (
   })
   const nommees = new Set(lignes.filter(une => une.groupe !== undefined).map(une => une.id))
   const sessions = lignes.map(({ parent, ...une }): Ligne => (parent !== undefined && nommees.has(parent) ? { ...une, parent } : une))
+  const nuage = de.enDoute === true ? undefined : de.nuage
 
   return {
     forme: 2,
@@ -185,7 +197,8 @@ export const composerEtat = (
     ...(de.enDoute === true && { enDoute: true as const }),
     groupes: de.groupes.filter(un => sessions.some(une => une.groupe === un.nom)).map(un => un.nom),
     auRepos,
-    sessions,
+    sessions: [...sessions, ...(nuage?.lignes ?? [])],
+    ...(nuage !== undefined && { nuage: { luLe: nuage.luLe, auRepos: nuage.auRepos } }),
     ...(de.jauge !== undefined && { jauge: de.jauge }),
     ...(de.ouvre === true && { ouvre: true as const }),
     ...(de.ouverte !== undefined && { ouverte: de.ouverte }),
@@ -194,7 +207,7 @@ export const composerEtat = (
 
 /** L'application rend les conversations par activité : leur ordre bouge sans cesse, et la page a le sien. */
 const ceQuiSeVoit = (un: EtatApplication) =>
-  JSON.stringify({ ...un, vuLe: 0, jauge: { ...un.jauge, luLe: 0 }, sessions: [...un.sessions].sort((a, b) => (a.id < b.id ? -1 : 1)) })
+  JSON.stringify({ ...un, vuLe: 0, jauge: { ...un.jauge, luLe: 0 }, nuage: { ...un.nuage, luLe: 0 }, sessions: [...un.sessions].sort((a, b) => (a.id < b.id ? -1 : 1)) })
 
 /** Deux états qui montrent la même chose : ni le battement, ni l'ordre des conversations ne comptent. */
 export const memeEtat = (a: EtatApplication | undefined, b: EtatApplication) => a !== undefined && ceQuiSeVoit(a) === ceQuiSeVoit(b)

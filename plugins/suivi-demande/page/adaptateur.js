@@ -7,7 +7,9 @@
   const VIEUX_MS = 3 * MINUTE;
   /** Une tâche en pause, ou finie dans le cloud, reste sept jours. */
   const GARDE_MS = 7 * JOUR;
-  const SANS_GROUPE = 'Sans groupe';
+  const SANS_GROUPE = 'Sans groupe', CLOUD = 'Cloud';
+  /** Les deux façons de nommer une session cloud : le repère que le PC lui connaît, et son identifiant sur claude.ai. */
+  const NUAGE = /^nuage_[0-9a-f]{6}$/, SESSION = /^session_[0-9A-Za-z]{8,64}$/;
 
   const liste = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
   const texte = v => v == null || v === '' ? null : String(v);
@@ -123,9 +125,11 @@
     // Le temps d'une étape ne court que si quelqu'un travaille.
     const reste = resteDe(etapes, d); etapes = etapes.map(({ ecoule, ...s }) => ({ ...s, passe: etat === 'travail' ? ecoule : null }));
     const debut = { attente: l.etat === 'needs_input' ? null : f?.attente?.depuis, bloque: l.etat === 'failed' ? null : f?.coupure?.depuis ?? f?.blocage?.depuis, travail: enTour ? f.principal.debutTour : null }[etat];
-    const j = d?.jauge, titre = texte(l.titre), groupe = texte(l.groupe);
+    const j = d?.jauge, titre = texte(l.titre), nuage = !l.id.startsWith('local_'), groupe = texte(l.groupe) ?? (nuage ? CLOUD : null);
     return {
-      id: l.id, lien: l.id.startsWith('local_') ? l.id : null, etat, fige, aFiche: !!f, titre: titre ?? (groupe ? 'Sans titre' : 'Conversation à ranger'), domaine: groupe ?? SANS_GROUPE, sansGroupe: !groupe,
+      // `lien` : ce que le PC sait ouvrir. D'une session cloud, il faut qu'il ait lui-même retenu l'identifiant.
+      id: l.id, lien: !nuage || SESSION.test(l.session) ? l.id : null, nuage, session: [l.session, f?.session].find(s => SESSION.test(s)) ?? null, etat, fige, aFiche: !!f,
+      titre: titre ?? (nuage ? 'Session cloud' : groupe ? 'Sans titre' : 'Conversation à ranger'), aTitre: !!titre, domaine: groupe ?? SANS_GROUPE, sansGroupe: !groupe,
       chef: texte(f?.chef), creee: nombre(l.creee) ?? nombre(l.depuis) ?? 0, parent: texte(l.parent),
       but: texte(d?.but) ?? texte(f?.liste?.intro), depuis: minutes(maintenant - (nombre(debut) ?? nombre(l.depuis) ?? maintenant)),
       attente: etat === 'attente' ? dire.attente(f) : null, blocage: etat === 'bloque' ? dire.bloque(f, l) : null, reprise: etat === 'programmee' ? d.reprise : null,
@@ -138,11 +142,19 @@
   /** Les tâches à montrer, dans un ordre qui ne dépend jamais de leur état : groupes de la barre latérale, puis date de création. */
   function tachesDe(app, fiches, maintenant) {
     const par = fiches ?? {}, silence = vu => maintenant - vu > VIEUX_MS ? minutes(maintenant - vu) : null;
-    const locales = liste(app?.sessions).filter(l => typeof l.id === 'string').map(l => tacheDe(l, par[l.id], silence(app.vuLe ?? 0), maintenant));
-    // Le cloud n'est pas dans l'application : ses fiches se présentent seules. Une fiche du PC sans ligne, elle, n'est jamais montrée.
-    const cloud = Object.entries(par).filter(([id, f]) => id.startsWith('cloud_') && f?.source === 'cloud' && maintenant - f.majLe < GARDE_MS).map(([id, f]) => tacheDe(
+    // Une session cloud se voit de deux côtés : le PC dit son état, et sa fiche, si le suivi y est installé, dit le reste. Son repère les réunit ; la fiche la plus récente l'emporte.
+    // Au repos d'après le PC, son équipe ne travaille que si la fiche vient de le dire. Le titre de l'application passe d'abord : c'est celui de la barre latérale.
+    const cloud = new Map(Object.entries(par).filter(([id, f]) => id.startsWith('cloud_') && f?.source === 'cloud' && maintenant - f.majLe < GARDE_MS)
+      .sort(([, a], [, b]) => a.majLe - b.majLe).map(([id, f]) => [NUAGE.test('nuage_' + f.repere) ? 'nuage_' + f.repere : id, f]));
+    const vues = liste(app?.sessions).filter(l => typeof l.id === 'string').map(l => {
+      if (!NUAGE.test(l.id)) return tacheDe(l, par[l.id], silence(app.vuLe ?? 0), maintenant);
+      const f = cloud.get(l.id); cloud.delete(l.id);
+      return tacheDe(f ? { ...l, titre: l.titre ?? f.titre, groupe: f.domaine, vivante: l.etat === 'working' || !silence(f.majLe) } : l, f, silence(app.nuage?.luLe ?? 0), maintenant);
+    });
+    // Sans ligne, une fiche du cloud se présente seule. Une fiche du PC, elle, n'est alors jamais montrée.
+    const seules = [...cloud].map(([id, f]) => tacheDe(
       { id, titre: f.titre, groupe: f.domaine, etat: f.etat, depuis: f.majLe, creee: f.demande?.debut ?? f.liste?.depuis ?? f.majLe, vivante: true }, f, silence(f.majLe), maintenant));
-    const taches = [...locales, ...cloud].filter(Boolean), ordre = Array.isArray(app?.groupes) ? app.groupes : [];
+    const taches = [...vues, ...seules].filter(Boolean), ordre = Array.isArray(app?.groupes) ? app.groupes : [];
     const rang = t => t.sansGroupe ? 1e6 : ordre.includes(t.domaine) ? ordre.indexOf(t.domaine) : 1e5;
     return taches.sort((a, b) => rang(a) - rang(b) || a.domaine.localeCompare(b.domaine, 'fr') || a.creee - b.creee || (a.id < b.id ? -1 : 1));
   }
@@ -156,17 +168,19 @@
         ordinateur, l'adresse de la conversation peut se coller dans la barre du navigateur. Elle n'est jamais lue dans les
         données : elle se fabrique à partir d'un identifiant dont la forme est vérifiée.
       - Fenêtre sans onglets d'un navigateur (`aPart`), celle d'un raccourci : posée exprès à côté des conversations, elle
-        demande au PC comme l'application ; `href`, la liste, lui reste si rien ne s'ouvre. */
+        demande au PC comme l'application ; `href`, la liste, lui reste si rien ne s'ouvre.
+      Une session cloud a, elle, une adresse `https` (`web`), que toute page peut suivre : il suffit de connaître son identifiant. */
   function ouvertureDe(t, { agent, tactile, aPart, parLePc }) {
-    const estConnue = CONVERSATION.test(t.lien);
-    if (!/\b(?:Electron|Claude(?:Desktop)?)\//.test(agent)) {
-      const href = 'https://claude.ai/code';
-      if (aPart && !tactile && parLePc && estConnue) return { genre: 'relais', href };
-      return { genre: 'liste', href, ...(estConnue && !tactile && { adresse: 'claude://claude.ai/epitaxy/' + t.lien }) };
+    const href = 'https://claude.ai/code', estAppli = /\b(?:Electron|Claude(?:Desktop)?)\//.test(agent), relaie = parLePc && !tactile && (estAppli || aPart);
+    if (estAppli && tactile) return { genre: 'onglet' };
+    if (t.nuage) {
+      if (!SESSION.test(t.session)) return { genre: 'cloud', href };
+      const web = href + '/' + t.session;
+      return relaie && NUAGE.test(t.lien) ? { genre: 'relais', ...(!estAppli && { href }), web } : { genre: 'web', href: web };
     }
-    if (tactile) return { genre: 'onglet' };
-    if (!t.lien) return { genre: 'cloud' };
-    if (parLePc && estConnue) return { genre: 'relais' };
+    const estConnue = CONVERSATION.test(t.lien);
+    if (relaie && estConnue) return { genre: 'relais', ...(!estAppli && { href }) };
+    if (!estAppli) return { genre: 'liste', href, ...(estConnue && !tactile && { adresse: 'claude://claude.ai/epitaxy/' + t.lien }) };
     return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
   }
 

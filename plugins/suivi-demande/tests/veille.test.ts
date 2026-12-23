@@ -12,6 +12,7 @@ import {
   lireJaugeSemaine,
   memeEtat,
   prendreBail,
+  VERSION_BAIL,
 } from '../hooks/veille'
 import type { Conversation } from '../types'
 
@@ -37,10 +38,18 @@ const composer = (liste: Conversation[], plus: Partial<Parameters<typeof compose
   composerEtat(liste, { groupes: GROUPES, cachees: CACHEES, retenues: RIEN, maintenant: T, ...plus })
 
 test('un seul veilleur : le bail se prend libre ou périmé, se prolonge, et ne se vole pas', () => {
-  expect(prendreBail(undefined, 'local_a', T)).toEqual({ par: 'local_a', jusqua: T + BAIL_MS })
-  expect(prendreBail({ par: 'local_b', jusqua: T + 1 }, 'local_a', T)).toBe(undefined)
-  expect(prendreBail({ par: 'local_b', jusqua: T }, 'local_a', T)).toEqual({ par: 'local_a', jusqua: T + BAIL_MS })
-  expect(prendreBail({ par: 'local_a', jusqua: T + 1 }, 'local_a', T)).toEqual({ par: 'local_a', jusqua: T + BAIL_MS })
+  const version = VERSION_BAIL
+  const pris = { par: 'local_a', jusqua: T + BAIL_MS, version }
+  expect(prendreBail(undefined, 'local_a', T)).toEqual(pris)
+  expect(prendreBail({ par: 'local_b', jusqua: T + 1, version }, 'local_a', T)).toBe(undefined)
+  expect(prendreBail({ par: 'local_b', jusqua: T, version }, 'local_a', T)).toEqual(pris)
+  expect(prendreBail({ par: 'local_a', jusqua: T + 1, version }, 'local_a', T)).toEqual(pris)
+})
+
+test('un veilleur d’une version plus ancienne cède sa place tout de suite, un plus récent jamais', () => {
+  // Avant la 2.3.0, le bail ne disait pas sa version.
+  expect(prendreBail({ par: 'local_b', jusqua: T + 1 }, 'local_a', T)?.par).toBe('local_a')
+  expect(prendreBail({ par: 'local_b', jusqua: T + 1, version: VERSION_BAIL + 1 }, 'local_a', T)).toBe(undefined)
 })
 
 test('une réponse vide ou illisible n’est jamais prise pour « rien en cours »', () => {
