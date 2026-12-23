@@ -89,6 +89,9 @@ test('au repos, une ligne ne reste que si le PC sait qu’elle a été lue : sa 
     auRepos: 1,
     lignes: [{ id: 'nuage_aaaaaa', etat: 'idle', depuis: 5000, vivante: true, creee: 1000, session: SESSION }],
   })
+  // Jamais affichée, mais finie depuis plus d'un jour : elle n'est plus à lire non plus.
+  const laissee = suivre(suivre(suivre(undefined, occupee, 1000), posee, 5000), posee, 5001 + JOUR)
+  expect(lignes(laissee, 5001 + JOUR).lignes).toMatchObject([{ etat: 'idle' }])
   // Découverte au repos : elle a pu finir pendant que le PC était éteint. Seule sa fiche le dit, et elle le dit encore.
   const trouvee = suivre(undefined, posee, 1000)
   expect(lignes(trouvee, 1000)).toEqual({ auRepos: 1, lignes: [] })

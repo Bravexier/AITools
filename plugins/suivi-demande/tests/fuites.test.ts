@@ -446,6 +446,17 @@ test('aucun titre de session cloud ne sort ni ne se garde sans qu’on le demand
   expect(garde()).toBeUndefined()
 })
 
+test('`/suivi cloud non` tapé dans une autre conversation : celle qui veille retire aussi les sessions cloud', REGLE, async ($, on) => {
+  const un = monde(on, { nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]) })
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(sorti(un)).toContain('nuage_aaaaaa')
+  // L'autre n'a pas pu prendre la main : seul le réglage a changé.
+  un.memoire.poser('nuage', 'non')
+  await avancer(un.temps, 10_000)
+  expect(JSON.stringify(application(un))).not.toContain('nuage')
+})
+
 test('les titres du cloud retirés pendant que la liste commune voyage : elle n’arrive pas', REGLE, async ($, on) => {
   let aSurprendre = true
   const connue = { etat: 'working', depuis: 1, creee: 1, vueLe: DEPART, nom: 'Mes comptes' }
