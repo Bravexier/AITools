@@ -6,7 +6,7 @@ vues.carte = (() => {
   const monde = $('.monde', hote), svg = $('.cables', hote), toi = $('.toi', hote);
   toi.onclick = e => {
     const b = e.target.closest('.ask'); if (!b) return;
-    choisir(b.dataset.id);
+    cliquer(b.dataset.id);
     const n = poses.get(b.dataset.id)?.noeud.getBoundingClientRect(), v = hote.getBoundingClientRect();   // sa tâche vient à l'écran si elle n'y est pas
     if (n && (mode === 'deux' || mode === 'cote') && (n.top < v.top || n.bottom > v.bottom)) hote.scrollBy({ top:n.top + n.height / 2 - v.top - v.height / 2, behavior:calme ? 'auto' : 'smooth' });
   };
@@ -21,7 +21,7 @@ vues.carte = (() => {
     poses.forEach((p, id) => { if (!ids.has(id)) { p.noeud.remove(); p.equipe.remove(); poses.delete(id); } });
     blocs = liste.map(t => {
       let p = poses.get(t.id);
-      if (!p) { p = { noeud:el('<button></button>'), equipe:el('<ul class="equipe"></ul>') }; p.noeud.onclick = () => choisir(t.id); poses.set(t.id, p); monde.append(p.noeud, p.equipe); }
+      if (!p) { p = { noeud:el('<button></button>'), equipe:el('<ul class="equipe"></ul>') }; p.noeud.onclick = () => cliquer(t.id); poses.set(t.id, p); monde.append(p.noeud, p.equipe); }
       const vifs = t.agents.filter(a => a.etat === 'travail'), partis = t.agents.filter(a => a.etat !== 'travail'), n = partis.length + t.anciens;
       p.noeud.className = 'noeud holo e-' + t.etat;
       ecrire(p.noeud, `${buste(t)}<span><b>${esc(t.titre)}</b><span class="el">${esc(ligneEtat(t))}</span>${DEMANDES.includes(t.etat) ? '' : `<span class="ac">${esc(ligneAction(t))}</span>`}</span>`);
