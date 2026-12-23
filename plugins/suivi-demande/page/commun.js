@@ -26,6 +26,7 @@ const faites = t => t.sousTaches.filter(s => s.etat === 'faite').length;
 const avancement = t => t.sousTaches.length ? faites(t) / t.sousTaches.length : null;
 
 function ligneEtat(t, entiere) {
+  if (sOuvre(t)) return 'Ouverture…';
   if (t.etat === 'attente') return 'T’attend depuis ' + duree(t.depuis);
   if (t.etat === 'bloque') return 'Bloquée depuis ' + duree(t.depuis);
   if (t.etat === 'programmee') return 'Reprend ' + quand(t.reprise);
@@ -137,20 +138,27 @@ const ouvertureIci = t => ouvertureDe(t, { agent: navigator.userAgent, tactile, 
 /** Vrai si la page est dessinée en ce moment : ni onglet caché, ni cadre mis de côté par l'application. */
 const estALEcran = () => new Promise(dire => { const non = setTimeout(dire, 500, false); requestAnimationFrame(() => { clearTimeout(non); dire(true); }); });
 let demandee = null;   // la conversation demandée au PC : { id, numero, estManquee }
+const sOuvre = t => demandee?.id === t.id && !demandee.estManquee;
 function demander(t) {
+  if (sOuvre(t)) return;
   const une = demandee = { id:t.id, numero:Date.now().toString(36) + Math.random().toString(36).slice(2), estManquee:false };
-  const manquer = () => { if (demandee === une) { une.estManquee = true; if (page.choisie) dessinerDetail(); } };
-  dessinerDetail();
+  const redire = () => { vues[page.vue].maj(); if (page.choisie) dessinerDetail(); };
+  const manquer = () => {
+    if (demandee !== une) return;
+    une.estManquee = true; redire();
+    if (page.choisie === t.id) $('#detail .ouvrir + .note')?.scrollIntoView({ block:'nearest' });   // le message est au bout d'un plan parfois long
+  };
+  redire();
   page.demander(t.lien, une.numero).catch(manquer);
   // Le PC répond en dix secondes au pire, et n'ouvre plus un clic de quinze : encore devant la page, rien ne s'est ouvert.
   // Si elle a cédé la place, tout va bien.
   setTimeout(async () => { if (await estALEcran()) manquer(); else if (demandee === une) demandee = null; }, 15e3);
 }
 function ouvrir(t, sobre) {
-  const { genre, href, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), ici = demandee?.id === t.id && demandee;
+  const { genre, href, adresse } = ouvertureIci(t), classe = 'ouvrir' + (sobre ? ' sobre' : ''), manquee = demandee?.id === t.id && demandee.estManquee;
   return {
-    relais: (ici && !ici.estManquee ? `<button class="${classe}" aria-busy="true">Ouverture…</button>` : `<button class="${classe}">Ouvrir la conversation</button>`)
-      + (ici?.estManquee ? `<p class="note">Rien ne s’est ouvert ? ${href ? `<a href="${href}" target="_blank" rel="noopener">Ouvre Claude Code</a>, ${t.sansGroupe ? 'elle est dans la liste' : `puis choisis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.`
+    relais: (sOuvre(t) ? `<button class="${classe}" aria-busy="true">Ouverture…</button>` : `<button class="${classe}">Ouvrir la conversation</button>`)
+      + (manquee ? `<p class="note">Rien ne s’est ouvert ? ${href ? `<a href="${href}" target="_blank" rel="noopener">Ouvre Claude Code</a>, ${t.sansGroupe ? 'elle est dans la liste' : `puis choisis <b>«&nbsp;${esc(t.titre)}&nbsp;»</b>`}.`
         : t.sansGroupe ? 'Cherche-la dans la barre latérale, parmi les conversations sans groupe.'
         : '<a class="chercher" href="https://claude.ai/code/search" target="_blank" rel="noopener">Cherche-la</a><span class="copie"> : un clic copie son titre, il reste à le coller.</span>'}</p>`
         : href ? '<p class="note">Elle s’ouvre dans l’application Claude.</p>' : ''),
@@ -199,7 +207,7 @@ function dessinerDetail() {
   const lien = $('.ouvrir', d), cherche = $('.chercher', d), adresse = $('.adresse', d);
   $('.fermer', d).onclick = () => choisir(null);
   if (adresse) adresse.onclick = () => copierAdresse(ouvertureIci(t).adresse, adresse);
-  if (lien?.matches('button')) lien.onclick = () => { if (!lien.matches('[aria-busy]')) demander(t); };
+  if (lien?.matches('button')) lien.onclick = () => demander(t);
   if (cherche) cherche.onclick = () => { $('.copie', d).textContent = (cherche === lien ? '' : '. ') + (copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'); };
   if ($('.metro', d)) tracerLigne($('.metro', d));
   d.scrollTop = haut; if (focus) $(focus, d)?.focus({ preventScroll:true });
@@ -213,3 +221,16 @@ function choisir(id, sansVue) {
   d.hidden = false; dessinerDetail(); if (change) d.scrollTop = 0; retracer();
   if (!sansVue) vues[page.vue].choix?.(t);
 }
+
+/* ---------- Une tuile : un clic ouvre son détail, un double clic sa conversation ----------
+   Le premier clic sort le volet et fait glisser la Carte : le second peut tomber sur une autre tuile, un bouton, un lien.
+   Où qu'il tombe, il revient donc à la tuile du premier, et à elle seule. */
+let tuile = null;   // celle du dernier clic
+const cliquer = id => { choisir(id); tuile = id; };
+addEventListener('mousedown', e => { if (e.detail < 2) tuile = null; else if (tuile) e.preventDefault(); }, true);   // sans cela, il choisirait un mot du volet
+addEventListener('click', e => {
+  if (e.detail < 2 || !tuile) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = TACHES.find(x => x.id === tuile);
+  if (t && ouvertureIci(t).genre === 'relais') demander(t);
+}, true);
