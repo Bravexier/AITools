@@ -2,6 +2,8 @@ import { mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { VERSION_BAIL } from '../hooks/veille'
+
 export const OUTIL = 'mcp__suivi-demande__suivre'
 export const PLAN = 'mcp__ccd_turn__update_plan'
 const IDENTIFIANT = '00000000-0000-4000-8000-000000000000'
@@ -32,6 +34,13 @@ export const conversation = (id: string, plus: Objet = {}): Objet => ({
   group: ATELIER,
   ...plus,
 })
+
+/** Le bail d'une autre session, aussi à jour que celle de l'essai. */
+export const bailDe = (par: string, jusqua: number) => ({ par, jusqua, version: VERSION_BAIL })
+/** Une ligne de la liste des sessions du compte, telle que l'outil `ListAgents` la rend. */
+export const rangee = (ref: string, status: string, plus: Objet = {}): Objet => ({ name: `Titre de ${ref}`, ref, type: 'cloud', status, ...plus })
+/** Sa réponse entière. */
+export const listeDuCompte = (rows: readonly object[], notes: readonly object[] = []) => ({ listing: 'en toutes lettres', sections: [{ kind: 'sessions', total: rows.length, rows }], notes })
 
 export type Monde = {
   /** Session cloud (`CLAUDE_CODE_REMOTE=true`) ou, par défaut, une session du PC. */
@@ -69,6 +78,8 @@ export type Monde = {
   plateforme?: string
   /** Un programme lancé qui ne rend jamais la main. */
   estLent?: boolean
+  /** Ce que rend `ListAgents`, relu à chaque appel ; à défaut, la session n'a pas cet outil. */
+  nuage?: () => unknown
 }
 
 /** Sous Windows, le moteur rend `/home/user/x` en `C:\home\user\x` : on compare la forme POSIX. */
@@ -83,6 +94,8 @@ export const monde = (on: On, un: Monde = {}) => {
   const lus: string[] = []
   const lectures: string[] = []
   const lances: string[][] = []
+  const octets: number[] = []
+  let listes = 0
   const temps = mock.clock(on, { now: DEPART })
   // La mémoire du PC, commune aux sessions : par elle, un essai joue ce qu'une autre session y fait.
   // `mock.store` ne convient pas : il ne se lit ni ne se change depuis l'essai.
@@ -126,13 +139,27 @@ export const monde = (on: On, un: Monde = {}) => {
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', () => ({ sessionId: 'moteur-1' }))
+  on('fs.stat', (_, e) => {
+    const contenu = un.fichiers?.[posix(e.path)]
+
+    return contenu === undefined
+      ? { deny: 'ENOENT' }
+      : { value: { kind: 'file' as const, size: new TextEncoder().encode(contenu).length, mtimeMs: DEPART, isLink: false } }
+  })
   on('fs.read', (_, e) => {
     const chemin = posix(e.path)
     if (un.fichiers !== undefined && chemin in un.fichiers) {
       lus.push(chemin)
       const contenu = un.fichiers[chemin]
+      if (contenu === undefined) return { deny: 'ENOENT' }
+      if (e.offset === undefined && e.length === undefined) return { value: contenu }
+      // Un morceau se compte en octets, comme sur le vrai disque : un accent coupé en deux ne se lit plus.
+      const [debut, longueur] = [e.offset ?? 0, e.length ?? Infinity]
+      if (longueur > 4 * 1024 * 1024) return { deny: 'more than 4 MiB in one read' }
+      const morceau = new TextEncoder().encode(contenu).slice(debut, debut + longueur)
+      octets.push(morceau.length)
 
-      return contenu === undefined ? { deny: 'ENOENT' } : { value: contenu }
+      return { value: new TextDecoder().decode(morceau) }
     }
 
     return un.reglages === undefined || (un.depot !== undefined && !chemin.startsWith(`${un.depot}/`))
@@ -155,6 +182,13 @@ export const monde = (on: On, un: Monde = {}) => {
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('tool.call', { tool: PLAN } as never, () => ({ result: 'fait', text: 'fait' }))
   on('tool.call', { tool: 'mcp__github__merge_pull_request' }, () => ({ result: 'merged', text: 'merged' }))
+  on('tool.call', { tool: 'ListAgents' }, async () => {
+    if (un.nuage === undefined) throw new Error('no tool named "ListAgents" in this session')
+    listes += 1
+    const rendu = await un.nuage()
+
+    return (typeof rendu === 'object' && rendu !== null && 'deny' in rendu ? rendu : { result: rendu, text: 'la liste, en toutes lettres' }) as never
+  })
   on('tool.call', { tool: 'AskUserQuestion' }, async () => {
     await un.reponse
 
@@ -289,6 +323,10 @@ export const monde = (on: On, un: Monde = {}) => {
     lectures,
     /** Les programmes lancés sur le PC, avec leurs arguments. */
     lances,
+    /** La taille de chaque morceau de fichier lu. */
+    octets,
+    /** Combien de fois la liste des sessions du compte a été demandée. */
+    listes: () => listes,
     temps,
     /** Le contenu d'un document de la base, tel que la page le lit. */
     doc: (chemin: string) => base.get(chemin)?.data as Objet | undefined,

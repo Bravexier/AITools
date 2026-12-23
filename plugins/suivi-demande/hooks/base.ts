@@ -52,6 +52,16 @@ export async function appeler($: EngineInterface, serveur: string, outil: string
   })
 }
 
+/** Appelle un outil intégré de la session et rend son résultat, en JSON. */
+export async function appelerOutil($: EngineInterface, tool: string): Promise<Reponse> {
+  return limiter($, async () => {
+    const rendu = (await $.tool.call({ tool } as never)) as unknown as { deny?: string; text?: string; result?: unknown; isError?: boolean }
+    const estErreur = rendu.deny !== undefined || rendu.isError === true
+
+    return { texte: estErreur ? (rendu.deny ?? rendu.text ?? '') : (JSON.stringify(rendu.result) ?? ''), estErreur }
+  })
+}
+
 /** Les objets JSON d'une réponse du serveur : la réponse entière, ou un par ligne ; les balises autour sont sautées. */
 const objetsDans = (contenu: string) =>
   [...new Set([contenu, ...contenu.split('\n')])].flatMap(ligne => {

@@ -182,8 +182,30 @@ export type Gardees = { groupes: string[]; conversations: string[] }
 /** Ce qui ne sort jamais du PC. `noms` : les groupes que le réglage nomme, pour reconnaître aussi un groupe recréé. */
 export type Cachees = Gardees & { noms: string[] }
 
-/** Le veilleur : la session qui lit l'application au nom de toutes, jusqu'à `jusqua`. */
-export type Bail = { par: string; jusqua: number }
+/** Le veilleur : la session qui lit l'application au nom de toutes, jusqu'à `jusqua`. `version` : absente avant la 2.3.0. */
+export type Bail = { par: string; jusqua: number; version?: number }
+
+/** Ce que le PC sait des sessions cloud. Gardé chez lui (`veille:nuage`) : seul ce que `Ligne` nomme va dans la page. */
+export type Nuage = {
+  /** Heure de la dernière liste reçue ; 0 si aucune. */
+  luLe: number
+  /** Par repère (voir `repereDe`). `creee` : la première fois qu'elle a été vue ; `vueLe` : la dernière. */
+  sessions: Record<string, { etat: EtatApp; depuis: number; creee: number; vueLe: number; nom?: string }>
+  /** Les états reçus, dans les mots de l'application : `/suivi` les cite. */
+  mots: string[]
+  /** Pourquoi la dernière liste n'est pas arrivée. */
+  souci?: string
+}
+
+/** Ce que le journal de l'application a appris : gardé sur le PC (`veille:journal`). */
+export type Journal = {
+  /** Octets lus de chaque fichier, reconnu à l'heure de sa première ligne : l'application les renomme. */
+  lus: Record<string, number>
+  /** Par repère : l'identifiant d'une session cloud affichée sur ce PC, et quand pour la dernière fois. */
+  vues: Record<string, { session: string; le: number }>
+  /** La conversation affichée en ce moment. */
+  affichee?: string
+}
 
 export type JaugeSemaine = { pourcent: number; remiseAZero?: number; luLe: number }
 
@@ -199,6 +221,8 @@ export type Ligne = {
   groupe?: string
   /** La conversation qui l'a lancée, seulement si elle est dans la page elle aussi. */
   parent?: string
+  /** Session cloud (`nuage_…`) déjà affichée sur ce PC : son identifiant sur claude.ai. */
+  session?: string
 }
 
 /** Le document `app/etat`, écrit par le veilleur. */
@@ -213,6 +237,8 @@ export type EtatApplication = {
   /** Conversations visibles au repos : comptées, jamais nommées. */
   auRepos: number
   sessions: Ligne[]
+  /** Les sessions cloud : l'heure de leur dernière liste, et combien sont au repos. Absent tant qu'aucune n'est arrivée. */
+  nuage?: { luLe: number; auRepos: number }
   jauge?: JaugeSemaine
   /** Ce PC sait ouvrir une conversation quand la page le demande (voir `Ouverture`). */
   ouvre?: true
@@ -246,10 +272,12 @@ export type Fiche = {
   github?: boolean
   etapes?: { cle: string; nom: string }[]
   installation?: string
-  /** Cloud seulement : le veilleur ne voit pas ces sessions. */
+  /** Cloud seulement : le veilleur ne voit pas ces sessions, ou de loin. */
   titre?: string
   domaine?: string
   etat?: 'working' | 'unread'
+  /** Le repère par lequel le PC la voit : la page réunit sa fiche et la ligne `nuage_<repere>`. */
+  repere?: string
   majLe: number
 }
 

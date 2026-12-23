@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { EtatApplication, Fiche } from '../types'
-import { avancer, COFFRE, conversation, demarrer, DEPART, dit, LIEN_COURT, monde, OUTIL, PAGE, PATIENCE, PLAN, REGLE, tour } from './monde'
+import { avancer, bailDe, COFFRE, conversation, demarrer, DEPART, dit, LIEN_COURT, listeDuCompte, monde, OUTIL, PAGE, PATIENCE, PLAN, rangee, REGLE, tour } from './monde'
 
 const MA_FICHE = 'sessions/local_moi'
 const COMMANDE = { command: 'suivi', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
@@ -321,7 +321,7 @@ test('une seule session veille ; à son arrêt, une autre reprend sans perdre le
   const un = monde(on, {
     autres: () => [conversation('local_b', { state: 'needs_input' })],
     memoire: {
-      'veille:bail': { par: 'local_b', jusqua: DEPART + 20_000 },
+      'veille:bail': bailDe('local_b', DEPART + 20_000),
       'veille:etat': { forme: 2, vuLe: DEPART, groupes: ['Atelier'], auRepos: 0, sessions: [tenue] },
     },
     base: { 'app/etat': { version: 7, data: {} } },
@@ -433,11 +433,32 @@ test('une panne de la base se lit dans /suivi, même depuis une autre conversati
   await demarrer($)
   await avancer(un.temps, 6000)
   // Une autre session prend la veille : c'est à elle de dire ce qui coince.
-  un.memoire.poser('veille:bail', { par: 'local_b', jusqua: DEPART + 60_000 })
+  un.memoire.poser('veille:bail', bailDe('local_b', DEPART + 60_000))
   expect((await $.command.run({ ...COMMANDE, args: '' })).text).toMatch(/Liste des conversations : non écrit : .*base fermée/)
   delete panne.mcp
   await avancer(un.temps, 80_000)
   expect((await $.command.run({ ...COMMANDE, args: '' })).text).toMatch(/Cette conversation : à jour\.\nListe des conversations : à jour\./)
+})
+
+test('/suivi dit ce qu’il en est des sessions cloud, et pourquoi leur liste manque', REGLE, async ($, on) => {
+  let liste: unknown = listeDuCompte([rangee('aaaaaa', 'busy'), rangee('bbbbbb', 'idle')])
+  const un = monde(on, { nuage: () => liste })
+  const duCloud = async () => /Sessions cloud : (.*)\.\n/.exec((await $.command.run({ ...COMMANDE, args: '' })).text ?? '')?.[1]
+  await demarrer($)
+  expect(await duCloud()).toBe('pas encore lues')
+  await avancer(un.temps, 20_000)
+  expect(await duCloud()).toBe('2 connues, sans leur titre ; états reçus : busy, idle')
+  liste = { deny: 'refusé ici' }
+  await avancer(un.temps, 60_000)
+  expect(await duCloud()).toBe('la liste du compte ne se lit pas (refusé ici)')
+  liste = 'autre chose'
+  await avancer(un.temps, 60_000)
+  expect(await duCloud()).toBe('la liste du compte ne se lit pas (réponse inconnue)')
+  liste = listeDuCompte([rangee('aaaaaa', 'busy')])
+  await avancer(un.temps, 60_000)
+  expect(await duCloud()).toMatch(/^1 connues/)
+  await $.command.run({ ...COMMANDE, args: 'cloud non' })
+  expect(await duCloud()).toBe('pas montrées (`/suivi cloud` les montre)')
 })
 
 test('/suivi dit pourquoi rien ne s’écrit', { ...PATIENCE, options: { page: PAGE, caches: 'Introuvable' } }, async ($, on) => {

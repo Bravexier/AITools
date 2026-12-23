@@ -53,6 +53,20 @@ test('en cloud, la session écrit elle-même son titre et son état ; la fusion 
   expect(un.fois('app/etat')).toBe(0)
 })
 
+for (const [cas, env, repere] of [
+  ['son identifiant', { CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_ABC' }, 'b689d8'],
+  ['un identifiant d’une autre forme', { CLAUDE_CODE_REMOTE_SESSION_ID: 'autre' }, undefined],
+  ['aucun identifiant', {}, undefined],
+] as const) {
+  test(`une session cloud donne le repère par lequel le PC la voit : ${cas}`, PATIENCE, async ($, on) => {
+    const un = monde(on, { estCloud: true, env })
+    await demarrer($)
+    await suivre($, DEMANDE)
+    expect(enCloud(un).titre).toBe('Ajouter un panneau de suivi')
+    expect(enCloud(un).repere).toBe(repere)
+  })
+}
+
 test('en cloud, un battement par minute de travail, aucun au repos', PATIENCE, async ($, on) => {
   const un = monde(on, { estCloud: true })
   await demarrer($)
