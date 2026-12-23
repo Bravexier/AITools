@@ -1,5 +1,6 @@
 // Un navigateur sans fenêtre, piloté par son protocole de débogage : aucune dépendance.
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,8 +29,8 @@ async function relier(adresse) {
 /** `aPart` : une fenêtre sans onglets, celle d'un raccourci `--app=` ; elle ne tient qu'une page. */
 export async function lancer({ aPart = false } = {}) {
   const profil = mkdtempSync(join(tmpdir(), 'suivi-essais-')), carnet = join(profil, 'DevToolsActivePort')
-  const programme = spawn(PROGRAMME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', aPart ? '--app=data:text/html,essai' : 'about:blank'], { stdio: 'ignore' })
-  for (let i = 0; i < 100 && !existsSync(carnet); i++) await dodo(100)
+  const programme = spawn(PROGRAMME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', aPart ? '--app=data:text/html,essai' : 'about:blank'], { stdio: 'ignore' }), fin = once(programme, 'exit')
+  for (let i = 0; i < 300 && !existsSync(carnet); i++) await dodo(100)
   const port = readFileSync(carnet, 'utf8').split('\n')[0].trim(), http = (chemin, options) => fetch(`http://127.0.0.1:${port}/json/${chemin}`, options)
 
   /** Ouvre la page sur ses données inventées. `souvenirs` : ce que la page retrouve d'une visite précédente. `aides` : un script posé avant ceux de la page. */
@@ -57,5 +58,6 @@ export async function lancer({ aPart = false } = {}) {
         return faire(async image => { const b = await createImageBitmap(await (await fetch('data:image/png;base64,' + image)).blob()), c = new OffscreenCanvas(64, 36).getContext('2d'); c.drawImage(b, 0, 0, 64, 36); return [...c.getImageData(0, 0, 64, 36).data].filter((_, i) => i % 4 < 3) }, data)
       } }
   }
-  return { ouvrir, async fermer() { programme.kill(); await dodo(800); rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }) } }
+  // Sur un ordinateur chargé, le navigateur est lent à naître, à mourir, puis à lâcher son dossier : on l'attend chaque fois.
+  return { ouvrir, async fermer() { programme.kill(); await fin; rmSync(profil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } }
 }
