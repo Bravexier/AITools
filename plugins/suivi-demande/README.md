@@ -61,7 +61,7 @@ Vers la page, que vous seul pouvez ouvrir :
 
 - pour chaque conversation qui n'est pas au repos : titre, groupe, état et dates ;
 - pour une conversation dans un groupe : son plan, sa question en attente, le type et la mission de ses agents ;
-- pour une session cloud qui travaille, attend ou a fini depuis moins de huit jours : son état, ses dates et, si l'application de l'ordinateur l'a déjà affichée, son identifiant sur claude.ai ; son titre après `/suivi cloud titres` seulement ;
+- pour une session cloud qui travaille, attend, a fini ou s'est affichée dans l'application, huit jours au plus : son état, ses dates et, si l'application l'a déjà affichée, son identifiant sur claude.ai ; son titre après `/suivi cloud titres` seulement ;
 - le nombre de conversations et de sessions cloud au repos, et la limite de la semaine.
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
@@ -117,7 +117,7 @@ Un fichier absent, en cours d'écriture ou invalide ne change rien : la dernièr
 
 ## Sessions cloud
 
-L'ordinateur les voit toutes, mais de loin : au travail, en attente, à lire ou au repos. Il ouvre celles que son application a déjà affichées ; pour les autres, la page mène à la liste de claude.ai/code. Sous un autre système que Windows, il n'a l'identifiant d'aucune.
+L'ordinateur voit celles que donne la liste du compte, mais de loin : au travail, en attente, à lire ou au repos. Il ouvre celles que son application a déjà affichées ; pour les autres, la page mène à la liste de claude.ai/code. Sous un autre système que Windows, il n'a l'identifiant d'aucune.
 
 Pour voir aussi leur plan et leur équipe, le suivi s'installe dans le cloud : une session y écrit elle-même sa fiche, que la page réunit à ce que l'ordinateur en dit. Deux chemins :
 
@@ -167,7 +167,7 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 - Un décor de la vue 3D peut ne pas tenir sur un appareil : mémoire graphique trop courte, programme refusé. Le Toit de nuit le remplace, la page le dit, et le menu permet de le réessayer. S'il a fait tomber la page, c'est à la visite suivante.
 - La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
 - D'une session cloud, l'application dit seulement si elle travaille, attend ou se repose : un échec ne se distingue pas d'une fin. Sa durée compte à partir du moment où l'ordinateur l'a vue.
-- Une session cloud finie reste « à lire » jusqu'à ce que l'application de l'ordinateur l'affiche, un jour au plus : lue sur un téléphone ou dans un navigateur, elle ne le dit pas. Commencée et finie pendant que l'ordinateur était éteint, elle compte parmi celles au repos.
+- Une session cloud finie reste « à lire » jusqu'à ce que l'application de l'ordinateur l'affiche, un jour au plus : lue sur un téléphone ou dans un navigateur, elle ne le dit pas. Un travail commencé et fini entre deux lectures (une minute, ou tout le temps où l'ordinateur est éteint) passe inaperçu : la session reste comptée au repos.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
 - Il faut le moteur de l'application de bureau (essayé avec la 2.1.354). Le `claude` de terminal 2.1.309 ne charge pas le plugin.

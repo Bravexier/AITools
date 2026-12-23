@@ -279,13 +279,26 @@ test('le journal se lit une fois : ensuite ses dernières lignes, même quand il
   await avancer(un.temps, 75_000)
   expect(duNuage(un).map(une => une.session)).toEqual([SESSION, autre])
   expect(un.octets.reduce((a, b) => a + b, 0)).toBeLessThan(4000)
-  // Le plus ancien s'efface : le veilleur l'oublie, mais pas ce qu'il y a lu. Sans rien de visible, il n'écrit sa mémoire que toutes les cinq minutes.
-  const garde = () => un.memoire.lire('veille:journal') as Journal
-  expect(Object.keys(garde().lus).length).toBe(3)
-  fichiers[`${JOURNAUX}/main2.log`] = undefined
-  await avancer(un.temps, 370_000)
-  expect(Object.keys(garde().lus).length).toBe(2)
-  expect(Object.keys(garde().vues).sort()).toEqual([...refs].sort())
+  // Un fichier absent le temps d'être renommé, puis revenu : ni lui ni les suivants ne se relisent depuis le début.
+  const renomme = fichiers[ancien]
+  fichiers[ancien] = undefined
+  await avancer(un.temps, 60_000)
+  fichiers[ancien] = renomme
+  un.octets.length = 0
+  await avancer(un.temps, 60_000)
+  expect(un.octets.reduce((a, b) => a + b, 0)).toBeLessThan(2000)
+})
+
+test('le journal : la place lue dans les vingt fichiers les plus récents, pas davantage', REGLE, async ($, on) => {
+  const vieux = Array.from({ length: 30 }, (_, n) => [`1960-01-${deux(n + 1)} 00:00:00`, 10])
+  const un = monde(on, windows({ [`${JOURNAUX}/main.log`]: affichage(DEPART, SESSION) }, {
+    nuage: () => listeDuCompte([rangee('aaaaaa', 'busy')]),
+    memoire: { 'veille:journal': { lus: Object.fromEntries(vieux), vues: {} } },
+  }))
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  const tetes = Object.keys((un.memoire.lire('veille:journal') as Journal).lus).sort()
+  expect([tetes.length, tetes[0], tetes.at(-1)]).toEqual([20, '1960-01-12 00:00:00', affichage(DEPART, SESSION).slice(0, 19)])
 })
 
 test('le journal : les cinq cents sessions affichées en dernier, pas davantage', REGLE, async ($, on) => {

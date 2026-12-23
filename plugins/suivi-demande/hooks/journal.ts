@@ -12,6 +12,8 @@ const RECOUVREMENT = 500
 /** « 2026-12-23 03:16:43 » : l'heure de sa première ligne reconnaît un fichier, même renommé. */
 const TETE = 19
 const VUES_MAX = 500
+/** L'application en garde une poignée. */
+const FICHIERS_MAX = 20
 
 const AFFICHAGE = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d).*setFocusedSession: sessionId=(\S+)\r?\n/gm
 
@@ -38,16 +40,15 @@ export async function releverLeJournal($: EngineInterface, avant: Journal): Prom
     if (taille === undefined || typeof tete !== 'string') break
     fichiers.push({ chemin, tete, taille })
   }
-  // Seulement les fichiers présents : un fichier disparu ne se relira plus.
-  const lus: Journal['lus'] = {}
+  const lus = { ...avant.lus }
   const vues = { ...avant.vues }
   let { affichee } = avant
   for (const { chemin, tete, taille } of fichiers.sort((a, b) => (a.tete < b.tete ? -1 : 1))) {
-    const deja = avant.lus[tete] ?? 0
+    const deja = lus[tete] ?? 0
     let ou = Math.max(0, deja - RECOUVREMENT)
     while (deja < taille && ou < taille) {
       const morceau = await $.fs.read(chemin, { offset: ou, length: MORCEAU }).catch(() => undefined)
-      if (typeof morceau !== 'string') return { lus: { ...avant.lus, ...lus }, vues, ...(affichee !== undefined && { affichee }) }
+      if (typeof morceau !== 'string') return { lus, vues, ...(affichee !== undefined && { affichee }) }
       for (const { session, le } of lireLesAffichages(morceau)) {
         affichee = session
         if (session?.startsWith('session_') === true) vues[await repereDe(session)] = { session, le }
@@ -58,7 +59,8 @@ export async function releverLeJournal($: EngineInterface, avant: Journal): Prom
   }
 
   return {
-    lus,
+    // Les plus récents, présents ou non : un fichier absent le temps d'être renommé ne se relit pas depuis le début.
+    lus: Object.fromEntries(Object.entries(lus).sort().slice(-FICHIERS_MAX)),
     vues: Object.fromEntries(Object.entries(vues).sort(([, a], [, b]) => b.le - a.le).slice(0, VUES_MAX)),
     ...(affichee !== undefined && { affichee }),
   }
