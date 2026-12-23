@@ -3,7 +3,7 @@
 Montre dans **une seule page** toutes les conversations Claude Code en cours et leurs équipes d'agents : qui travaille, ce qui vous attend, ce qui est à lire. La page se remplit seule, sans jeton ni rappel aux sessions.
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
-- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation. Sur la Carte, un double clic sur la tuile l'ouvre directement.
+- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation. Un double clic sur un robot l'ouvre directement, où qu'il soit : sur sa tuile, dans une équipe, dans le détail ou en 3D.
 - **Vue 3D** : les mêmes tâches en estrades, dans l'un des six décors du menu « Décor » (Toit de nuit, Îles brisées, Temple englouti, Station en orbite, Table de jeu, Clairière lumineuse). Chaque appareil retient le sien. Elle ne se charge qu'au premier clic, et dessine moitié moins d'images quand on n'y touche pas : elle peut rester ouverte.
 - **Fenêtre à part** : l'application de bureau installe la page comme un programme, avec son icône et ses raccourcis. La fenêtre se rouvre là où elle a été laissée.
 
@@ -64,7 +64,7 @@ Vers la page, que vous seul pouvez ouvrir :
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
 
-Une seule chose fait le chemin inverse : demander une conversation, par « Ouvrir la conversation » ou par un double clic sur sa tuile. La page écrit alors dans `app/ouvrir` l'identifiant de la conversation, et l'ordinateur l'ouvre dans l'application. Il n'ouvre qu'une conversation que la page montre, une fois par clic, et jamais sur un clic de plus de quinze secondes.
+Une seule chose fait le chemin inverse : demander une conversation, par « Ouvrir la conversation » ou par un double clic sur un de ses robots. La page écrit alors dans `app/ouvrir` l'identifiant de la conversation, et l'ordinateur l'ouvre dans l'application. Il n'ouvre qu'une conversation que la page montre, une fois par clic, et jamais sur un clic de plus de quinze secondes.
 
 | Commande | Effet |
 | --- | --- |
@@ -147,7 +147,7 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
   - dans l'application du téléphone, la page écrit le chemin : l'onglet Code, puis le titre à choisir ;
   - dans un onglet de navigateur, « Ouvrir Claude Code » mène à la liste des conversations, et la page dit laquelle choisir. Sur un ordinateur, elle donne aussi l'adresse à coller dans la barre du navigateur, qui ouvre la conversation dans l'application ;
   - dans une fenêtre de navigateur sans onglets, celle d'un raccourci `--app=<adresse de la page>`, « Ouvrir la conversation » passe par l'ordinateur, comme dans l'application. Ce raccourci se pose sur l'ordinateur des conversations : c'est là qu'elles s'ouvrent, où que soit la fenêtre ;
-  - un double clic sur une tuile de la Carte ouvre la conversation là où ce bouton passe par l'ordinateur. Ailleurs, il n'ouvre que le détail.
+  - un double clic sur un robot, son estrade, son enseigne ou son hologramme ouvre la conversation de sa tâche là où ce bouton passe par l'ordinateur. Ailleurs, il n'ouvre que le détail.
 - Répondre depuis un autre appareil demande que l'ordinateur soit allumé, l'application ouverte, et la conversation reliée au contrôle à distance (Remote Control).
 - L'aide de Claude n'annonce les données d'une page que sur le web et l'ordinateur. Elles s'affichent aussi sur un téléphone Android ; si la page y reste vide dans l'application, l'ouvrir dans le navigateur.
 - Un décor de la vue 3D peut ne pas tenir sur un appareil : mémoire graphique trop courte, programme refusé. Le Toit de nuit le remplace, la page le dit, et le menu permet de le réessayer. S'il a fait tomber la page, c'est à la visite suivante.

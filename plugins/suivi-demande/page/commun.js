@@ -222,10 +222,10 @@ function choisir(id, sansVue) {
   if (!sansVue) vues[page.vue].choix?.(t);
 }
 
-/* ---------- Une tuile : un clic ouvre son détail, un double clic sa conversation ----------
-   Le premier clic sort le volet et fait glisser la Carte : le second peut tomber sur une autre tuile, un bouton, un lien.
-   Où qu'il tombe, il revient donc à la tuile du premier, et à elle seule. */
-let tuile = null;   // celle du dernier clic
+/* ---------- Un robot, sur sa tuile, dans une équipe ou en 3D : un clic ouvre le détail de sa tâche, un double clic sa conversation ----------
+   Le premier clic sort le volet et fait bouger la vue : le second peut tomber sur une autre tuile, un bouton, un lien.
+   Où qu'il tombe, il revient donc à la tâche du premier, et à elle seule. */
+let tuile = null;   // la tâche du dernier clic
 const cliquer = id => { choisir(id); tuile = id; };
 addEventListener('mousedown', e => { if (e.detail < 2) tuile = null; else if (tuile) e.preventDefault(); }, true);   // sans cela, il choisirait un mot du volet
 addEventListener('click', e => {
@@ -234,3 +234,5 @@ addEventListener('click', e => {
   const t = TACHES.find(x => x.id === tuile);
   if (t && ouvertureIci(t).genre === 'relais') demander(t);
 }, true);
+// Dans le volet, seuls les robots : ailleurs, un double clic choisit un mot.
+$('#detail').addEventListener('click', e => { if (e.target.closest('.buste, .bord, .equipe')) tuile = page.choisie; });

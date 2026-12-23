@@ -112,6 +112,80 @@ essai('téléphone : le décor en haut, les boutons en bas, et entre les deux l�
   assert.deepEqual(r, { haut: true, bas: true, doigt: true, large: true, milieu: 'CANVAS', pieds: true })
 })
 
+/* ----- À la souris ----- */
+/** Un clic de souris ; `rang` vaut 2 pour le second d'un double clic, `vers` le fait glisser, `touches` tient Maj (8). */
+async function cliquer(p, ici, { rang = 1, vers = ici, touches = 0 } = {}) {
+  const geste = (type, [x, y], buttons) => p.dire('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: rang, modifiers: touches })
+  await geste('mousePressed', ici, 1); if (vers !== ici) await geste('mouseMoved', vers, 1); await geste('mouseReleased', vers, 0)
+}
+/** Où sont les androïdes de chaque tâche à l'écran, le chef d'abord : { titre: [[x, y], …] }. */
+const androides = p => p.faire(async () => { await aide.pret(); const r = document.querySelector('#v-plateau canvas').getBoundingClientRect(); return Object.fromEntries(aide.sonde().androides.map(([id, l]) => [TACHES.find(t => t.id === id).titre, l.map(([x, y]) => [r.left + x, r.top + y])])) })
+const choisie = p => p.faire(() => TACHES.find(t => t.id === page.choisie)?.titre ?? null)
+/** Note les conversations demandées, comme si le PC savait les ouvrir. */
+const ecouter = p => p.faire(() => { window.demandes = []; ouvertureDe = () => ({ genre: 'relais' }); demander = t => demandes.push(t.titre) })
+
+essai('double clic sur un androïde : la conversation de sa tâche s’ouvre, où que soient partis la caméra et le volet', { calme: true }, async p => {
+  await ecouter(p)
+  const [titre, [chef]] = Object.entries(await androides(p)).sort(([, a], [, b]) => b[0][0] - a[0][0])[0]   // la plus à droite, là où sort le volet
+  await cliquer(p, chef)
+  assert.deepEqual([await choisie(p), await p.faire(() => demandes)], [titre, []], 'un seul clic n’ouvre que le détail')
+  assert.ok(await p.faire((x, y) => !!document.elementFromPoint(x, y).closest('#detail'), ...chef), 'le volet ne couvre plus l’androïde : cet essai ne prouve plus rien')
+  await cliquer(p, chef, { rang: 2 })
+  assert.deepEqual(await p.faire(() => demandes), [titre])
+  // La vue s'est approchée : une autre tâche peut se trouver sous la souris.
+  const largeur = await p.faire(() => document.querySelector('#v-plateau canvas').clientWidth), voisins = Object.entries(await androides(p)).filter(([nom, [[x, y]]]) => nom !== titre && x > 0 && x < largeur && y > 0 && y < 720)
+  assert.ok(voisins.length, 'aucune autre tâche à l’écran : cet essai ne prouve plus rien')
+  await cliquer(p, voisins[0][1][0], { rang: 2 })
+  assert.deepEqual([await choisie(p), await p.faire(() => demandes)], [titre, [titre, titre]], 'le second clic revient à la tâche du premier')
+})
+
+essai('à hauteur d’androïde, chacun répond à la souris, même au bout du rang', { calme: true }, async p => {
+  const titre = 'Décor du village', combien = (await androides(p))[titre].length
+  assert.equal(combien, 7)
+  for (let i = 0; i < combien; i++) {
+    await p.faire(titre => { choisir(TACHES.find(t => t.titre === titre).id); choisir(null, true) }, titre)   // la vue reste sur elle, plus rien n'est choisi
+    await cliquer(p, (await androides(p))[titre][i])
+    assert.equal(await choisie(p), titre, `androïde ${i + 1} sur ${combien}`)
+  }
+})
+
+essai('l’enseigne et l’hologramme d’une tâche y mènent aussi', { calme: true, largeur: 1600, hauteur: 900 }, async p => {
+  const titre = 'Volets du soir'
+  const enseignes = () => p.faire(async () => { await aide.pret(); const r = document.querySelector('#v-plateau canvas').getBoundingClientRect(); return aide.sonde().enseignes.map(([id, bouts]) => [TACHES.find(t => t.id === id).titre, bouts.map(([x, y]) => [r.left + x, r.top + y])]) })
+  const deHaut = () => p.faire(() => { choisir(null); document.querySelector('.regard [data-m=haut]').click() })
+  // Vue de haut, elle dépasse de son socle : au milieu de la vue, ses bouts ne tiennent qu'à elle.
+  for (const [nom, bouts] of await enseignes()) for (const bout of bouts) { await cliquer(p, bout); assert.equal(await choisie(p), nom, 'l’enseigne, vue de haut'); await deHaut(); await enseignes() }
+  await p.faire(titre => { choisir(TACHES.find(t => t.titre === titre).id); choisir(null, true) }, titre)   // la vue reste sur elle, plus rien n'est choisi
+  await cliquer(p, new Map(await enseignes()).get(titre)[0]); assert.equal(await choisie(p), titre, 'l’enseigne, à hauteur d’androïde')
+  await deHaut()
+  const hologramme = texte => p.faire(async texte => { await aide.pret(); const r = [...document.querySelectorAll('.h3d .holo')].find(n => n.textContent.includes(texte)).getBoundingClientRect(); return [(r.left + r.right) / 2, r.top + 8] }, texte)
+  await cliquer(p, await hologramme('tombée du jour')); assert.equal(await choisie(p), titre, 'l’hologramme, vu de haut')
+  await p.faire(() => choisir(null))
+  await cliquer(p, await hologramme('T’attend')); assert.equal(await choisie(p), titre, 'l’hologramme, à hauteur d’androïde')
+})
+
+essai('l’hologramme qui ne tient qu’au passage de la souris ne cache pas l’estrade de derrière', { calme: true, largeur: 1600, hauteur: 900 }, async p => {
+  const passer = ([x, y]) => p.dire('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }), titre = 'Page d’accueil', [chef] = (await androides(p))[titre]
+  await passer(chef)
+  const dessus = await p.faire(async () => { await aide.pret(); const r = [...document.querySelectorAll('.h3d .holo')].find(n => n.textContent.includes('Écrire la mise en page'))?.getBoundingClientRect(); return r && [(r.left + r.right) / 2, r.top + 8] })
+  assert.ok(dessus, 'la souris ne fait plus paraître l’hologramme : cet essai ne prouve plus rien')
+  await cliquer(p, dessus); assert.notEqual(await choisie(p), titre)
+})
+
+essai('faire glisser la vue ne choisit rien ; un clic dans le vide non plus, et le suivant compte', { calme: true }, async p => {
+  const titre = 'Décor du village', chef = async () => (await androides(p))[titre][0], [x, y] = await chef()
+  await ecouter(p)
+  await cliquer(p, [x, y], { vers: [x + 40, y] }); assert.equal(await choisie(p), null, 'glisser')
+  await cliquer(p, await chef(), { touches: 8 }); assert.equal(await choisie(p), null, 'avec Maj')
+  const vide = await p.faire(() => { const r = document.querySelector('#v-plateau canvas').getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 60] })
+  assert.equal(await p.faire((x, y) => document.elementFromPoint(x, y).tagName, ...vide), 'CANVAS')
+  await cliquer(p, vide); assert.equal(await choisie(p), null, 'dans le vide')
+  await cliquer(p, await chef(), { rang: 2 }); assert.equal(await choisie(p), titre)
+  // Un clic, puis la vue qu'on fait tourner aussitôt : la souris compte deux, ce n'est pas un double clic.
+  await cliquer(p, await chef()); const [ici, haut] = await chef()
+  await cliquer(p, [ici, haut], { rang: 2, vers: [ici + 40, haut] }); assert.deepEqual(await p.faire(() => demandes), [])
+})
+
 // La page peut rester ouverte toute la journée à côté d'un autre travail de la carte graphique.
 for (const [ou, taille] of [['ordinateur', {}], ['téléphone', { tel: true, largeur: 412, hauteur: 800 }]])
   essai(`${ou} : la vue dessine moitié moins quand on n’y touche pas, sans perdre en finesse`, taille, async p => {
