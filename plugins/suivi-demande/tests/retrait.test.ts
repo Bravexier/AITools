@@ -337,6 +337,27 @@ test('celle qui veille est retirée à son tour : elle se tait, puis revient san
   expect(ficheDe(un, MOI)?.attente).toBeUndefined()
 })
 
+test('sans plan ni équipe, rien n’a changé pour elle : elle se tait quand même, et sa fiche se réécrit quand elle reprend', REGLE, async ($, on) => {
+  const { vue, monde: de } = chezMoi()
+  const un = monde(on, de)
+  await demarrer($)
+  await tour($, 't1', { pendant: () => avancer(un.temps, 1_000), reponse: 'C’est fait.' })
+  await avancer(un.temps, 9_000)
+  const { majLe: _, ...premiere } = ficheDe(un, MOI) ?? { majLe: 0 }
+  expect(Object.keys(premiere).length).toBeGreaterThan(0)
+  retirer(un, { id: MOI, le: DEPART + 10_000 })
+  await avancer(un.temps, 15_000)
+  expect(ids(un)).toEqual([])
+  expect(ficheDe(un, MOI)).toBeUndefined()
+
+  Object.assign(vue, { state: 'working', le: DEPART + 25_000 })
+  await tour($, 't2', { pendant: () => avancer(un.temps, 1_000), reponse: 'C’est fait.' })
+  Object.assign(vue, { state: 'unread', le: DEPART + 26_000 })
+  await avancer(un.temps, 11_000)
+  expect(ids(un)).toEqual([MOI])
+  expect(ficheDe(un, MOI)?.majLe).toBeGreaterThan(DEPART + 10_000)
+})
+
 test('une autre session veille : la conversation retirée ne réécrit pas la fiche qu’on lui a effacée', REGLE, async ($, on) => {
   const { vue, monde: de } = chezMoi({ memoire: { 'veille:bail': bailDe('local_z', DEPART + HEURE) } })
   const un = monde(on, de)
