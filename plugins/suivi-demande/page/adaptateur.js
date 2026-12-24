@@ -139,21 +139,47 @@
     };
   }
 
+  /** Ce que le PC accepte de retirer : la même forme que dans `hooks/retrait.ts`. */
+  const RETIRABLE = /^(?:local_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|nuage_[0-9a-f]{6}|cloud_[0-9A-Za-z-]{1,64})$/, RETRAITS_MAX = 100;
+  /** Les demandes de retrait, une par conversation, la plus récente d'abord. Le PC retient celles qu'il a lues : les plus anciennes peuvent partir. */
+  function retraitsDe(...listes) {
+    const par = new Map();
+    for (const { id, le } of listes.flatMap(liste)) if (RETIRABLE.test(id) && Number.isFinite(le)) par.set(id, Math.max(le, par.get(id) ?? 0));
+    return [...par].map(([id, le]) => ({ id, le })).sort((a, b) => b.le - a.le).slice(0, RETRAITS_MAX);
+  }
+
   /** Les tâches à montrer, dans un ordre qui ne dépend jamais de leur état : groupes de la barre latérale, puis date de création. */
-  function tachesDe(app, fiches, maintenant) {
-    const par = fiches ?? {}, silence = vu => maintenant - vu > VIEUX_MS ? minutes(maintenant - vu) : null;
+  function tachesDe(app, fiches, maintenant, retraits) {
+    const silence = vu => maintenant - vu > VIEUX_MS ? minutes(maintenant - vu) : null;
+    // Retirée tant que rien ne s'y est passé depuis la demande. Au travail, elle ne l'est jamais, sauf si le PC se tait : son état ne prouve alors plus rien.
+    const demandes = new Map(retraitsDe(retraits).map(r => [r.id, r.le])), estAvant = (id, date) => (nombre(date) ?? 0) <= (demandes.get(id) ?? -Infinity);
+    const estRetiree = (l, muet) => (l.etat !== 'working' || muet) && estAvant(l.id, l.depuis);
+    const par = Object.fromEntries(Object.entries(fiches ?? {}).filter(([id, f]) => !estAvant(id, f?.majLe)));
     // Une session cloud se voit de deux côtés : le PC dit son état, et sa fiche, si le suivi y est installé, dit le reste. Son repère les réunit ; la fiche la plus récente l'emporte.
     // Au repos d'après le PC, son équipe ne travaille que si la fiche vient de le dire. Le titre de l'application passe d'abord : c'est celui de la barre latérale.
+    const nomDe = (id, f) => id.startsWith('cloud_') && f?.source === 'cloud' && NUAGE.test('nuage_' + f.repere) ? 'nuage_' + f.repere : id;
     const cloud = new Map(Object.entries(par).filter(([id, f]) => id.startsWith('cloud_') && f?.source === 'cloud' && maintenant - f.majLe < GARDE_MS)
-      .sort(([, a], [, b]) => a.majLe - b.majLe).map(([id, f]) => [NUAGE.test('nuage_' + f.repere) ? 'nuage_' + f.repere : id, f]));
+      .sort(([, a], [, b]) => a.majLe - b.majLe).map(([id, f]) => [nomDe(id, f), f]));
+    /** De quoi la retirer entière : une session cloud a pu laisser plusieurs fiches, et la précédente prendrait la place de la dernière.
+        `le` : la date la plus récente connue d'elle, au cas où l'horloge d'ici retarde. */
+    const retraitDe = l => {
+      const siennes = Object.entries(par).filter(([id, f]) => nomDe(id, f) === l.id), ids = [...new Set([l.id, ...siennes.map(([id]) => id)])];
+      return ids.every(id => RETIRABLE.test(id)) ? { ids, le: Math.max(...[app?.vuLe, l.depuis, ...siennes.map(([, f]) => f?.majLe)].map(v => nombre(v) ?? 0)) } : null;
+    };
+    const voir = (l, f, muet) => {
+      const t = tacheDe(l, f, muet, maintenant);
+      return t && { ...t, retrait: t.etat === 'travail' || l.etat === 'working' && !muet ? null : retraitDe(l) };
+    };
     const vues = liste(app?.sessions).filter(l => typeof l.id === 'string').map(l => {
-      if (!NUAGE.test(l.id)) return tacheDe(l, par[l.id], silence(app.vuLe ?? 0), maintenant);
+      const estDuCloud = NUAGE.test(l.id), muet = silence((estDuCloud ? app.nuage?.luLe : app.vuLe) ?? 0);
+      if (estRetiree(l, muet)) return null;   // une fiche que le cloud aurait écrite depuis se présentera seule
+      if (!estDuCloud) return voir(l, par[l.id], muet);
       const f = cloud.get(l.id); cloud.delete(l.id);
-      return tacheDe(f ? { ...l, titre: l.titre ?? f.titre, groupe: f.domaine, vivante: l.etat === 'working' || !silence(f.majLe) } : l, f, silence(app.nuage?.luLe ?? 0), maintenant);
+      return voir(f ? { ...l, titre: l.titre ?? f.titre, groupe: f.domaine, vivante: l.etat === 'working' || !silence(f.majLe) } : l, f, muet);
     });
     // Sans ligne, une fiche du cloud se présente seule. Une fiche du PC, elle, n'est alors jamais montrée.
-    const seules = [...cloud].map(([id, f]) => tacheDe(
-      { id, titre: f.titre, groupe: f.domaine, etat: f.etat, depuis: f.majLe, creee: f.demande?.debut ?? f.liste?.depuis ?? f.majLe, vivante: true }, f, silence(f.majLe), maintenant));
+    const seules = [...cloud].map(([id, f]) => voir(
+      { id, titre: f.titre, groupe: f.domaine, etat: f.etat, depuis: f.majLe, creee: f.demande?.debut ?? f.liste?.depuis ?? f.majLe, vivante: true }, f, silence(f.majLe)));
     const taches = [...vues, ...seules].filter(Boolean), ordre = Array.isArray(app?.groupes) ? app.groupes : [];
     const rang = t => t.sansGroupe ? 1e6 : ordre.includes(t.domaine) ? ordre.indexOf(t.domaine) : 1e5;
     return taches.sort((a, b) => rang(a) - rang(b) || a.domaine.localeCompare(b.domaine, 'fr') || a.creee - b.creee || (a.id < b.id ? -1 : 1));
@@ -184,5 +210,5 @@
     return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
   }
 
-  Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe });
+  Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe, retraitsDe });
 })();

@@ -20,3 +20,17 @@ export const CAS = [
   ['working', 0, false],
   ['working', 1, false],
 ]
+
+/** Ce que la page propose de retirer, et que le PC accepte. */
+export const IDENTIFIANTS = /** @type {const} */ ([
+  ['local_0a1b2c3d-1111-4222-8333-444455556666', true],
+  ['nuage_0a1b2c', true],
+  ['cloud_8D5b-1', true],
+  ['local_moi', false],
+  ['local_0A1B2C3D-1111-4222-8333-444455556666', false],
+  ['nuage_0a1b2', false],
+  ['cloud_', false],
+  ['cloud_a/b', false],
+  ['cloud_ab ', false],
+  ['app/etat', false],
+])

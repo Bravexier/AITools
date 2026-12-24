@@ -6,7 +6,7 @@ import { agentsDepuis, estRetiree, noterLesRetraits, suiviDepuis } from '../hook
 import type { Agent, Conversation, EtatApplication, Fiche, Nuage, Suivi } from '../types'
 import { lignesDuNuage } from '../hooks/nuage'
 import { composerEtat, fichesAEffacer, prendreBail } from '../hooks/veille'
-import { CAS } from './cas-retrait.mjs'
+import { CAS, IDENTIFIANTS } from './cas-retrait.mjs'
 import { avancer, bailDe, conversation, demarrer, DEPART, listeDuCompte, monde, PAGE, PATIENCE, PLAN, rangee, REGLE, tour } from './monde'
 import type { Monde } from './monde'
 
@@ -78,6 +78,7 @@ test('seules les demandes bien formées se lisent, à côté du clic et du signe
   const lues = lireOuverture({ vue: 5, retraits: [{ id: VOISINE, le: 1 }, { id: 'nuage_0a1b2c', le: 2, plus: 'x' }, { id: 'cloud_8D5b-1', le: 3 }, { id: 'local_moi', le: 4 }, { id: 'cloud_a/b', le: 4 }, 'x', null] })
   expect(lues).toEqual({ vue: 5, retraits: [{ id: VOISINE, le: 1 }, { id: 'nuage_0a1b2c', le: 2 }, { id: 'cloud_8D5b-1', le: 3 }] })
   for (const retraits of [undefined, null, 'x', {}, { 0: { id: VOISINE, le: 1 } }]) expect(lireOuverture({ retraits }).retraits).toEqual([])
+  for (const [id, attendu] of IDENTIFIANTS) expect([id, lireOuverture({ retraits: [{ id, le: 1 }] }).retraits.length === 1]).toEqual([id, attendu])
 })
 
 test('de ce qui date d’avant, rien ne reste ; le même suivi est rendu s’il n’y a rien à ôter', () => {

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInThisContext } from 'node:vm'
+import { CAS, IDENTIFIANTS } from '../tests/cas-retrait.mjs'
 
 runInThisContext(readFileSync(new URL('./adaptateur.js', import.meta.url), 'utf8'))
-const { tachesDe, fraicheur, ouvertureDe } = globalThis
+const { tachesDe, fraicheur, ouvertureDe, retraitsDe } = globalThis
 
 const T = 1_900_000_000_000, MIN = 60_000, JOUR = 1440 * MIN
 const ligne = (etat, plus = {}) => ({ id: 'local_a', etat, depuis: T - 5 * MIN, creee: T - 60 * MIN, vivante: true, groupe: 'Atelier', titre: 'Peindre', ...plus })
@@ -118,6 +119,74 @@ test('la ligne et la fiche d’une même session cloud ne font qu’une tâche',
   assert.deepEqual(duCloud([], fiches).map(t => [t.id, t.etat, t.nuage]), [['nuage_aaaaaa', 'fini', true]], 'sans ligne, la fiche se présente seule, à la même place')
   // Un repère mal formé ne réunit rien, et ne se perd pas.
   assert.deepEqual(duCloud([nuage('working')], { cloud_1: fiche({ ...cloud, repere: 'aaaaaa"', etat: 'working' }) }).map(t => t.id).sort(), ['cloud_1', 'nuage_aaaaaa'])
+})
+
+/* ----- « Retirer du suivi » ----- */
+const LOCAL = 'local_0a1b2c3d-1111-4222-8333-444455556666'
+const ici = (etat, plus) => ligne(etat, { id: LOCAL, ...plus })
+
+test('retirée : la même règle que sur le PC, prise sur le début de l’état', () => {
+  // Un plan inachevé : sans lui, une conversation au repos ne se montre jamais.
+  for (const [lu, ecart, attendu] of CAS)
+    assert.equal(tachesDe(app([ici(lu, { depuis: T - MIN + ecart })]), { [LOCAL]: fiche(plan) }, T, [{ id: LOCAL, le: T - MIN }]).length, attendu ? 0 : 1, `${lu} ${ecart}`)
+  assert.equal(tachesDe(app([ligne('unread')]), {}, T, [{ id: LOCAL, le: T }]).length, 1, 'la demande ne vaut que pour elle')
+})
+
+test('le PC se tait : ce qu’il disait au travail se retire aussi, et revient s’il le dit encore', () => {
+  assert.equal(tachesDe(app([ici('working')], { vuLe: T - 4 * MIN }), {}, T, [{ id: LOCAL, le: T }]).length, 0)
+  assert.equal(tachesDe(app([ici('working')]), {}, T, [{ id: LOCAL, le: T }]).length, 1)
+})
+
+test('revenue, elle ne ressort pas la fiche d’avant', () => {
+  const revenue = majLe => tachesDe(app([ici('unread', { depuis: T })]), { [LOCAL]: fiche({ ...plan, majLe }) }, T, [{ id: LOCAL, le: T - MIN }])[0]
+  assert.deepEqual([revenue(T - MIN).aFiche, revenue(T - MIN).sousTaches], [false, []])
+  assert.deepEqual([revenue(T - MIN + 1).aFiche, revenue(T - MIN + 1).sousTaches.length], [true, 2])
+})
+
+test('une session cloud se retire avec toutes ses fiches ; celle qu’elle écrit ensuite se montre, même sans nouvelle du PC', () => {
+  const f = (majLe, plus) => fiche({ source: 'cloud', repere: 'aaaaaa', titre: 'Réparer le toit', domaine: 'Jardin', etat: 'unread', majLe, ...plus })
+  const fiches = { cloud_1: f(T - 20 * MIN), cloud_2: f(T - 10 * MIN), cloud_3: f(T - 10 * MIN, { repere: 'bbbbbb' }), cloud_4: f(T - 10 * MIN, { repere: undefined }) }
+  const voir = (lignes, retraits, plus, t = T) => tachesDe(app(lignes, { vuLe: t, nuage: { luLe: t, auRepos: 2 } }), { ...fiches, ...plus }, t, retraits)
+  const retraitDe = (lignes, id) => voir(lignes).find(t => t.id === id).retrait.ids
+  assert.deepEqual(retraitDe([nuage('unread')], 'nuage_aaaaaa'), ['nuage_aaaaaa', 'cloud_1', 'cloud_2'], 'une fiche oubliée prendrait la place de la plus récente')
+  assert.deepEqual([retraitDe([], 'nuage_bbbbbb'), retraitDe([], 'cloud_4')], [['nuage_bbbbbb', 'cloud_3'], ['cloud_4']], 'sans ligne du PC')
+  const retraits = ['nuage_aaaaaa', 'cloud_1', 'cloud_2', 'nuage_bbbbbb', 'cloud_3', 'cloud_4'].map(id => ({ id, le: T }))
+  assert.deepEqual(voir([nuage('unread')], retraits), [])
+  const reprise = voir([nuage('unread')], retraits, { cloud_2: f(T + MIN, { ...actif, etat: 'working' }) }, T + MIN)
+  assert.deepEqual(reprise.map(t => [t.id, t.etat, t.aFiche]), [['nuage_aaaaaa', 'travail', true]])
+})
+
+test('tout se retire, sauf ce qui travaille', () => {
+  const retrait = (l, f, a) => !!une(l, f, T, a).retrait, coupure = { raison: 'error', depuis: T }
+  const PEUT = [[ici('unread')], [ici('needs_input')], [ici('failed')], [ici('idle'), fiche(plan)], [ici('idle'), fiche({ demande: { sousTaches: [], reprise: T + JOUR } })], [ici('unread'), fiche({ blocage: signal('!') })],
+    [ici('working'), fiche(actif), { vuLe: T - 4 * MIN }]]
+  for (const cas of PEUT) assert.equal(retrait(...cas), true, JSON.stringify(cas))
+  // L'application la dit au travail : la retirer ne tiendrait pas, quelle que soit sa couleur ici.
+  const NON = [[ici('working')], [ici('unread'), fiche({ agents: [agent('running')] })], [ici('working'), fiche({ attente: signal('?') })], [ici('working'), fiche({ ...actif, coupure })]]
+  for (const cas of NON) assert.equal(retrait(...cas), false, JSON.stringify(cas))
+})
+
+test('la demande vaut au moins jusqu’à la date la plus récente que la page connaît : l’horloge du téléphone peut retarder', () => {
+  const le = (l, f, a) => une(l, f, T, a).retrait.le
+  assert.deepEqual([le(ici('unread')), le(ici('unread', { depuis: T + 9 })), le(ici('unread'), fiche({ majLe: T + 7 })), le(ici('unread'), fiche({ majLe: T + 7 }), { vuLe: T + 8 })], [T - 5000, T + 9, T + 7, T + 8])
+})
+
+test('ne se propose que ce que le PC acceptera', () => {
+  for (const [id, attendu] of IDENTIFIANTS) {
+    assert.equal(!!une(ici('unread', { id })).retrait, attendu, id)
+    assert.equal(retraitsDe([{ id, le: 1 }]).length === 1, attendu, id)
+  }
+})
+
+test('les demandes : une par conversation, la plus récente d’abord, et cent au plus', () => {
+  const [a, b] = [LOCAL, 'nuage_0a1b2c'], cent = Array.from({ length: 100 }, (_, n) => ({ id: 'cloud_' + n, le: n + 1 }))
+  assert.deepEqual(retraitsDe([{ id: a, le: 5 }, { id: b, le: 7 }], [{ id: a, le: 9 }, { id: b, le: 6 }]), [{ id: a, le: 9 }, { id: b, le: 7 }])
+  const pleine = retraitsDe(cent, [{ id: a, le: 1000 }])
+  assert.deepEqual([pleine.length, pleine[0].id, pleine.at(-1)], [100, a, { id: 'cloud_1', le: 2 }])
+  for (const v of [undefined, null, 'x', {}, [null, 'x', { id: a }, { id: a, le: 'demain' }, { le: 5 }, { id: 5, le: 5 }]]) {
+    assert.deepEqual(retraitsDe(v), [])
+    assert.equal(tachesDe(app([ici('unread')]), {}, T, v).length, 1)
+  }
 })
 
 test('l’ordre suit la barre latérale puis la création, jamais l’état', () => {
