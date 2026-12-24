@@ -140,6 +140,18 @@ test('retirée dans la page : sa ligne, sa fiche et ce que le PC en gardait s’
   expect(un.lances).toEqual([])
 })
 
+test('le document garde le dernier clic : il n’empêche pas le retrait suivant, et ne rouvre rien', REGLE, async ($, on) => {
+  const { monde: de } = uneVoisine()
+  const un = monde(on, de)
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  const clic = { id: VOISINE, le: DEPART - RETARD, numero: 'n1' }
+  un.base.set('app/ouvrir', { version: 1, data: { vue: DEPART + 10_000, ...clic, retraits: [{ id: VOISINE, le: DEPART + 10_000 }] } })
+  await avancer(un.temps, 6000)
+  expect(ids(un)).toEqual(['local_moi', 'local_b'])
+  expect(un.lances).toEqual([])
+})
+
 test('la même demande, relue sans cesse, n’écrit plus rien', REGLE, async ($, on) => {
   const { monde: de } = uneVoisine()
   const un = monde(on, de)
@@ -369,8 +381,12 @@ test('une autre session veille : la conversation retirée ne réécrit pas la fi
   un.memoire.poser('retirees', { [MOI]: DEPART + 10_000 })
   un.memoire.oter(`ecrite:${MOI}`)
   un.base.delete(`sessions/${MOI}`)
+  const relectures = () => un.appels.filter(une => une === 'get_session').length
+  const avant = relectures()
   await avancer(un.temps, 120_000)
   expect(ficheDe(un, MOI)).toBeUndefined()
+  // Au repos, elle ne demande à l'application où elle en est qu'une fois par minute.
+  expect(relectures() - avant).toBeLessThanOrEqual(3)
   // Rien n'en reste à montrer au repos, ni ici ni après un redémarrage.
   expect(un.memoire.lire(`retenue:${MOI}`)).toBeUndefined()
   expect(JSON.stringify(un.memoire.lire(`fiche:${MOI}`) ?? null)).not.toMatch(/Peindre|teinte/)
