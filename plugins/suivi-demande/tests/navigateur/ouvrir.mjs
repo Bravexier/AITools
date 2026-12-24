@@ -48,8 +48,9 @@ const essai = (titre, { aPart, sessions = SESSIONS, fiches = { [id(1)]: EQUIPE }
 })
 
 // Le dossier qui restait n'existe que les premières secondes, et porte le numéro du navigateur : c'est pendant ce temps-là qu'un essai ferme.
+// Un vieux reste peut porter le même numéro, que l'ordinateur réutilise : seul ce qui est apparu depuis compte.
 test('le navigateur des essais ne laisse rien dans le dossier temporaire', CONDITIONS, async () => {
-  const navigateur = await lancer(), restes = () => readdirSync(tmpdir()).filter(n => n.startsWith(`scoped_dir${navigateur.numero}_`))
+  const avant = new Set(readdirSync(tmpdir())), navigateur = await lancer(), restes = () => readdirSync(tmpdir()).filter(n => n.startsWith(`scoped_dir${navigateur.numero}_`) && !avant.has(n))
   for (const fin = Date.now() + 2000; Date.now() < fin && !restes().length;) await new Promise(ok => setTimeout(ok, 50))
   await navigateur.fermer(); assert.deepEqual(restes(), [])
 })
