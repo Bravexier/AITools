@@ -146,10 +146,13 @@ test('la même demande, relue sans cesse, n’écrit plus rien', REGLE, async ($
   retirer(un, { id: VOISINE, le: DEPART })
   await avancer(un.temps, 20_000)
   expect(ids(un)).toEqual(['local_moi', 'local_b'])
-  const [avant, communes] = [un.ecritures.length, un.fois('app/etat')]
+  const listes = () => un.appels.filter(outil => outil === 'list_sessions').length
+  const [avant, communes, lues] = [un.ecritures.length, un.fois('app/etat'), listes()]
   await avancer(un.temps, 60_000)
   expect(un.ecritures.length - avant).toBe(1)
   expect(un.fois('app/etat') - communes).toBe(1)
+  // L'application n'est pas relue plus souvent non plus.
+  expect(listes() - lues).toBeLessThanOrEqual(6)
 })
 
 test('elle reprend le travail : sa ligne revient et y reste, datée d’après le retrait', REGLE, async ($, on) => {
@@ -354,6 +357,46 @@ test('une autre session veille : la conversation retirée ne réécrit pas la fi
   await tour($, 't2', { pendant: () => avancer(un.temps, 11_000), reponse: 'Bleu.' })
   expect(ficheDe(un, MOI)).toMatchObject({ principal: { estActif: false } })
   expect(ficheDe(un, MOI)?.liste).toBeUndefined()
+})
+
+test('un tour qui commence la ramène aussitôt, avant même que l’application l’ait vue travailler', REGLE, async ($, on) => {
+  const { monde: de } = chezMoi({ memoire: { 'veille:bail': bailDe('local_z', DEPART + HEURE), retirees: { [MOI]: DEPART } } })
+  const un = monde(on, de)
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  expect(ficheDe(un, MOI)).toBeUndefined()
+  await $.turn.start({ text: 'continue', turnId: 't1' })
+  await avancer(un.temps, 1000)
+  expect(ficheDe(un, MOI)).toMatchObject({ principal: { estActif: true, debutTour: DEPART + 10_000 } })
+})
+
+test('ce qui est venu après la demande se garde, même si le veilleur vient de le vider', REGLE, async ($, on) => {
+  const { vue, monde: de } = chezMoi({ memoire: { 'veille:bail': bailDe('local_z', DEPART + HEURE) } })
+  const un = monde(on, de)
+  await demarrer($)
+  Object.assign(vue, { state: 'working', le: DEPART + 1000 })
+  await tour($, 't1', { pendant: () => planifier($, 'Vernir', 'Poncer'), reponse: 'Quelle teinte ?' })
+  await avancer(un.temps, 6000)
+  expect(un.memoire.lire(`retenue:${MOI}`)).toBe(1)
+  // La demande, faite avant ce tour, n'arrive que maintenant ; le veilleur a lu ce que le PC gardait juste avant.
+  un.memoire.poser(`fiche:${MOI}`, { suivi: { demande: null }, agents: [] })
+  un.memoire.oter(`retenue:${MOI}`)
+  un.memoire.poser('retirees', { [MOI]: DEPART - 1000 })
+  await avancer(un.temps, 6000)
+  expect(JSON.stringify(un.memoire.lire(`fiche:${MOI}`))).toMatch(/Vernir.*Quelle teinte/)
+  expect(un.memoire.lire(`retenue:${MOI}`)).toBe(1)
+  expect(ficheDe(un, MOI)?.liste?.etapes.length).toBe(2)
+})
+
+test('`/suivi montrer` dans une conversation retirée : il dit ce qui la ramènera, pas qu’elle s’affiche', REGLE, async ($, on) => {
+  const { vue, monde: de } = chezMoi({ memoire: { retirees: { [MOI]: DEPART } } })
+  const un = monde(on, de)
+  await demarrer($)
+  await avancer(un.temps, 10_000)
+  const montrer = async () => (await $.command.run({ ...COMMANDE, args: 'montrer' })).text
+  expect(await montrer()).toMatch(/retirée du suivi/)
+  vue.le = DEPART + 9000
+  expect(await montrer()).toMatch(/s’affiche de nouveau/)
 })
 
 test('redémarrée après son retrait, elle ne ressort pas ce que le PC gardait encore d’avant', REGLE, async ($, on) => {

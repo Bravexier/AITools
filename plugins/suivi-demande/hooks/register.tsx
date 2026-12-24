@@ -955,6 +955,7 @@ const reglerLesCachees = async ($: EngineInterface, ordre: string): Promise<stri
   if (soi !== undefined && lues !== undefined && (await estInterdite($, soi, lues.cachees))) {
     return 'Toujours cachée : le réglage `caches` du plugin la nomme, elle, son groupe, ou la conversation qui l’a lancée.'
   }
+  if (soi !== undefined && estRetiree(soi, await lesRetirees($))) return `Rien ne la cache, mais elle est ${RETIREE}.`
 
   return `Cette conversation s’affiche de nouveau dans la page${suite.groupes.length < gardees.groupes.length ? ', avec tout son groupe' : ''}.`
 }
