@@ -11,7 +11,10 @@
 <body>
 <header id="barre">
   <div id="titre"><h1>Suivi des tâches</h1><p id="fraicheur">Lecture en cours</p></div>
-  <div id="comptes" role="group" aria-label="Filtrer par état"></div>
+  <div id="etats">
+    <div id="comptes" role="group" aria-label="Filtrer par état"></div>
+    <button id="tout" aria-haspopup="dialog" title="Retirer du suivi les équipes finies, programmées ou en pause" hidden>Tout retirer</button>
+  </div>
   <label class="domaine" hidden><span class="lu">Groupe</span><select id="domaine"></select></label>
   <div id="limite"></div>
   <button id="fenetre" hidden>Fenêtre à part</button>
@@ -20,12 +23,19 @@
 <p id="alerte" role="status" hidden></p>
 <p id="panne" role="status" hidden>La vue 3D n’a pas pu démarrer dans ce navigateur. La Carte marche sans elle.</p>
 <p id="refus" role="status" hidden>La fenêtre à part ne s’est pas ouverte. Réessaie, ou passe par le menu de cette page dans Claude.</p>
+<p id="manque" role="status" hidden>Rien n’a pu être retiré. Réessaie dans un instant.</p>
 <main id="scene">
   <section id="v-carte" aria-label="Carte" hidden></section>
   <section id="v-plateau" aria-label="Plateau 3D" hidden></section>
   <p id="vide" role="status" hidden></p>
   <aside id="detail" aria-label="Détail de la tâche" hidden></aside>
 </main>
+<dialog id="menage" aria-labelledby="menage-titre">
+  <h2 id="menage-titre"></h2>
+  <p></p>
+  <ul></ul>
+  <div><button class="non" autofocus>Annuler</button><button class="oui"></button></div>
+</dialog>
 <script src="adaptateur.js"></script>
 <script src="commun.js"></script>
 <script src="carte.js"></script>

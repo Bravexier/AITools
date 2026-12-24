@@ -92,6 +92,7 @@ function dessinerBarre() {
   if (change && actif) $(`[data-etat="${actif}"]`, hote)?.focus();
   ecrire($('#domaine'), '<option value="">Tous les groupes</option>' + [...new Set(TACHES.map(t => t.domaine))].map(d => `<option${d === page.domaine ? ' selected' : ''}>${esc(d)}</option>`).join(''));
   $('.domaine').hidden = !TACHES.length;
+  $('#tout').hidden = !toutARetirer(visibles()).length; if ($('#menage').open) dessinerMenage();
 }
 /** Un filtre dont la dernière tâche vient de partir se lève tout seul : jamais d'écran vide par oubli. */
 function leverLesFiltresVides() {
@@ -187,6 +188,30 @@ function retirer(id) {
 }
 const boutonRetirer = t => `<button class="retirer">Retirer du suivi</button><p class="note">${nonRetiree === t.id ? 'Elle n’a pas pu être retirée. Réessaie dans un instant.'
   : `La conversation n’est pas touchée. Elle revient ici${t.nuage ? '' : ', sans son ancien plan,'} si elle reprend le travail.`}</p>`;
+/* « Tout retirer » : ce que montrent les filtres, nommé en entier avant d'être effacé.
+   Pendant qu'on la lit, la liste perd les équipes qui reprennent le travail, et n'en gagne aucune. */
+let menage = [];
+function proposerMenage() {
+  menage = toutARetirer(visibles()).map(t => t.id);
+  $('#manque').hidden = true; dessinerMenage(); if (!menage.length) return;
+  $('#menage').showModal(); $('#menage ul').scrollTop = 0; sansSuite();
+}
+function dessinerMenage() {
+  const d = $('#menage'), liste = toutARetirer(TACHES).filter(t => menage.includes(t.id)), n = liste.length;
+  const etat = t => { const dit = ligneEtat(t, true); return dit[0].toLowerCase() + dit.slice(1); };
+  menage = liste.map(t => t.id); if (!n) return fermerMenage();
+  ecrire($('h2', d), esc(`Retirer ${n > 1 ? n + ' équipes' : 'une équipe'} du suivi ?`));
+  ecrire($('p', d), n > 1 ? 'Leurs conversations ne sont pas touchées. Une équipe qui reprend le travail revient ici, sans son ancien plan.' : 'La conversation n’est pas touchée. L’équipe revient ici, sans son ancien plan, si elle reprend le travail.');
+  ecrire($('ul', d), liste.map(t => `<li class="e-${t.etat}">${tete(t.etat, !t.chef)}<b>${esc(t.titre)}</b><span>${esc(t.domaine + ', ' + etat(t))}</span></li>`).join(''));
+  ecrire($('.oui', d), n > 1 ? `Retirer ces ${n} équipes` : 'Retirer cette équipe');
+}
+function retirerTout() {
+  if (performance.now() - clicLe < 500) return;   // le second coup d'un « Tout retirer » un peu nerveux ne vaut pas accord
+  const retraits = TACHES.filter(t => menage.includes(t.id)).map(t => t.retrait);
+  fermerMenage(); page.retirer(...retraits).catch(() => { $('#manque').hidden = false; });
+}
+// Sans attendre l'évènement `close` : le navigateur ne l'envoie qu'à l'image suivante, trop tard sur un ordinateur chargé.
+function fermerMenage() { $('#menage').close(); sansSuite(); }
 /** Copie sur-le-champ, avant qu'un lien ne change l'écran ; `false` si le navigateur refuse. */
 function copier(texte) {
   const avant = document.activeElement, c = el('<textarea readonly aria-hidden="true" tabindex="-1" style="position:fixed;top:0;opacity:0"></textarea>');
@@ -246,6 +271,8 @@ function choisir(id, sansVue) {
    Où qu'il tombe, il revient donc à la tâche du premier, et à elle seule. */
 let tuile = null, clicLe = -Infinity;   // la tâche du dernier clic, et son heure
 const cliquer = id => { choisir(id); tuile = id; clicLe = performance.now(); };
+/** La liste de « Tout retirer » s'ouvre ou se ferme : un second coup visait encore ce qui était là, il ne doit rien atteindre d'autre. */
+const sansSuite = () => { tuile = 'rien'; clicLe = performance.now(); };
 addEventListener('mousedown', e => { if (e.detail < 2) tuile = null; else if (tuile) e.preventDefault(); }, true);   // sans cela, il choisirait un mot du volet
 addEventListener('click', e => {
   if (e.detail < 2 || !tuile) return;

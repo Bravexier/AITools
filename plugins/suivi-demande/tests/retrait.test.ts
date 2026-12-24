@@ -484,6 +484,47 @@ test('retirée pendant qu’une question est ouverte : une seule disparition, et
   expect(ficheDe(un, MOI)?.attente).toBeUndefined()
 })
 
+test('« Tout retirer » : trente demandes d’un coup, une seule écriture de la liste ; les effacements refusés sont repris, puis plus rien', REGLE, async ($, on) => {
+  const nombreux = Array.from({ length: 24 }, (_, rang) => `local_00000000-0000-4000-8000-0000000001${String(rang).padStart(2, '0')}`)
+  let [effacements, refuserApres] = [0, 10]
+  const un = monde(on, {
+    autres: () => [...nombreux.map(id => conversation(id, { state: 'unread' })), conversation('local_b')],
+    nuage: () => listeDuCompte([rangee('aaaaaa', 'idle'), rangee('bbbbbb', 'busy')]),
+    base: {
+      ...Object.fromEntries(nombreux.map(id => [`sessions/${id}`, { version: 2, data: { forme: 2, majLe: DEPART } }])),
+      ...Object.fromEntries(Array.from({ length: 5 }, (_, rang) => [`sessions/cloud_${rang}`, { version: 3, data: { repere: 'aaaaaa' }, modifie: DEPART }])),
+    },
+    memoire: {
+      ...Object.fromEntries(nombreux.flatMap(id => [
+        [`ecrite:${id}`, 'pleine'],
+        [`fiche:${id}`, { suivi: { demande: null, liste: { depuis: DEPART - 60_000, etapes: [{ titre: 'Peindre', etat: 'en_cours' }] } }, agents: [] }],
+      ])),
+      // Déjà connues : les lire une à une réécrirait la liste à chaque passage.
+      'veille:creations': Object.fromEntries([...nombreux, 'local_b', 'local_moi'].map((id, rang) => [id, rang + 1])),
+    },
+    pendant: op => {
+      if (op === 'delete' && ++effacements > refuserApres) throw new Error('rate limited')
+    },
+  })
+  await demarrer($)
+  await avancer(un.temps, 20_000)
+  expect(ids(un).length).toBe(27)
+  const ecrites = un.fois('app/etat')
+  const [tous, le] = [[...nombreux, 'nuage_aaaaaa', ...Array.from({ length: 5 }, (_, rang) => `cloud_${rang}`)], DEPART + 20_000]
+  retirer(un, ...tous.map(id => ({ id, le })))
+  await avancer(un.temps, 6000)
+  expect([ids(un), un.fois('app/etat') - ecrites]).toEqual([['local_moi', 'local_b', 'nuage_bbbbbb'], 1])
+  expect(nombreux.filter(id => /Peindre/.test(JSON.stringify(un.memoire.lire(`fiche:${id}`))))).toEqual([])
+  const restees = () => [...un.base.keys()].filter(chemin => tous.includes(chemin.slice('sessions/'.length)))
+  expect(restees().length).toBeGreaterThan(0)
+  refuserApres = Infinity
+  await avancer(un.temps, 11_000)
+  expect(restees().filter(chemin => chemin.startsWith('sessions/local_'))).toEqual([])
+  const avant = un.ecritures.length
+  await avancer(un.temps, 60_000)
+  expect(un.ecritures.length - avant).toBe(1)
+})
+
 test('une session cloud retirée : sa ligne et ses fiches partent aussitôt, et elle revient si elle retravaille', REGLE, async ($, on) => {
   const vue = { status: 'busy' }
   const un = monde(on, {

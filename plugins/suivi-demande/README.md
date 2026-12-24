@@ -15,6 +15,8 @@ Montre dans **une seule page** toutes les conversations Claude Code en cours, se
 | Vert | Finie, à lire. Elle quitte la page quand la conversation est lue |
 | Gris | Reprise programmée, ou en pause depuis moins de sept jours avec un plan inachevé |
 
+« Tout retirer », dans la barre, enlève d'un coup [les vertes et les grises](#retirer-une-conversation-du-suivi).
+
 Il faut l'application de bureau : c'est elle qui connaît les titres, les groupes et l'état des conversations. Une session de terminal n'écrit rien.
 
 ## Installer
@@ -76,6 +78,8 @@ Deux choses font le chemin inverse, par `app/ouvrir`, le seul document que la pa
 « Retirer du suivi », en bas du détail, enlève la conversation de la page et efface ses données : sa ligne, sa fiche, et le plan et l'équipe que l'ordinateur en gardait. La conversation elle-même n'est pas touchée. Seules celles qui travaillent n'ont pas ce bouton.
 
 Elle revient d'elle-même si elle reprend le travail, sans son ancien plan ni son ancienne équipe. Quand l'ordinateur est éteint, la page la cache tout de suite, et il l'efface à son retour.
+
+« Tout retirer », dans la barre, fait de même pour toutes celles qui sont finies, programmées ou en pause. La page en montre d'abord la liste, nom par nom, et n'efface qu'au second clic. Elle s'en tient à ce que montrent les filtres : un groupe choisi, lui seul est concerné. Ce qui travaillait quand l'ordinateur a cessé de donner des nouvelles est gris aussi, mais travaille peut-être encore : ces conversations-là ne se retirent qu'une par une.
 
 | Commande | Effet |
 | --- | --- |
@@ -204,7 +208,7 @@ La vue 3D s'essaie dans un navigateur sans fenêtre, en deux minutes environ. Il
 node --test plugins/suivi-demande/tests/navigateur/vue3d.mjs
 ```
 
-« Ouvrir la conversation », le double clic et « Retirer du suivi » s'essaient de la même façon, dans une fenêtre sans onglets, dans un onglet et sur un écran de téléphone, en moins d'une minute et sans réseau.
+« Ouvrir la conversation », le double clic, « Retirer du suivi » et « Tout retirer » s'essaient de la même façon, dans une fenêtre sans onglets, dans un onglet et sur un écran de téléphone, en une minute environ et sans réseau.
 
 ```bash
 node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
