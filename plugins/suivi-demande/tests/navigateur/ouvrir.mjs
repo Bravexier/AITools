@@ -1,4 +1,4 @@
-// « Ouvrir la conversation », le double clic et « Retirer du suivi », dans un vrai navigateur, selon sa fenêtre : node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
+// « Ouvrir la conversation », le double clic, « Retirer du suivi » et « Tout retirer », dans un vrai navigateur, selon sa fenêtre : node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
 // Il faut Node 22, Edge ou Chrome (ou son chemin dans NAVIGATEUR). Quelques secondes, sans réseau.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -15,7 +15,7 @@ const CLOUD = [['aaaaaa', 'working', { session: SESSION }], ['bbbbbb', 'needs_in
 const EQUIPE = { forme: 2, source: 'app', principal: { estActif: true, debutTour: Date.now() - 6e4 }, anciens: 0, majLe: Date.now(),
   agents: [{ id: 'a', type: 'tailleur', description: 'Dégrossir', statut: 'running', debut: Date.now() - 5e4 }, { id: 'b', type: 'ponceur', description: 'Poncer', statut: 'completed', debut: Date.now() - 5e4, fin: Date.now() - 4e4 }] }
 /** À poser avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` et `changer` jouent le PC, `panne` fait refuser une écriture. */
-const aidesDe = (sessions, plus, ouvrir) => `{
+const aidesDe = (sessions, plus, ouvrir, fiches) => `{
   const etat = { forme: 2, vuLe: Date.now(), ouvre: true, groupes: ['Atelier', 'Jardin'], auRepos: 0, sessions: ${JSON.stringify(sessions)}, ...${JSON.stringify(plus)} };
   const docs = { 'app/etat': etat, 'app/ouvrir': ${JSON.stringify(ouvrir)} }, abonnes = {}, ecrits = [];
   const dire = chemin => abonnes[chemin]?.({ exists: !!docs[chemin], data: () => structuredClone(docs[chemin]) });
@@ -25,7 +25,7 @@ const aidesDe = (sessions, plus, ouvrir) => `{
   };
   // La page écoute \`app/ouvrir\` en dernier, et sa réponse traîne : rien de ce qui est retiré ne doit paraître avant elle.
   const db = { doc: chemin => ({ update: noter(chemin, 'update'), set: noter(chemin, 'set'), onSnapshot(f) { abonnes[chemin] = f; setTimeout(dire, chemin === 'app/ouvrir' ? 300 : 0, chemin); } }),
-    collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: [{ id: '${id(1)}', data: () => (${JSON.stringify(EQUIPE)}) }] }); } }) };
+    collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: Object.entries(${JSON.stringify(fiches)}).map(([id, f]) => ({ id, data: () => f })) }); } }) };
   window.claude = { use: async nom => nom === 'db' ? db : null };
   const parues = new Set(); new MutationObserver(() => document.querySelectorAll('.noeud').forEach(n => parues.add(n.textContent))).observe(document, { childList: true, subtree: true });
   window.aide = { ecrits, docs, parues, repondre(numero) { etat.ouverte = numero; dire('app/etat'); },
@@ -34,10 +34,10 @@ const aidesDe = (sessions, plus, ouvrir) => `{
     volet() { const b = document.querySelector('#detail .ouvrir'), n = [...document.querySelectorAll('#detail .sortie .note, #detail .demande .note')].filter(x => !x.previousElementSibling?.matches('.retirer')); return { bouton: b.textContent, lien: b.getAttribute('href'), note: n.map(x => x.textContent).join(' '), liens: n.flatMap(x => [...x.querySelectorAll('a')]).map(a => a.href) }; } };
 }`
 
-const essai = (titre, { aPart, sessions = SESSIONS, app = {}, ouvrir = null, attendues = sessions.length, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
+const essai = (titre, { aPart, sessions = SESSIONS, fiches = { [id(1)]: EQUIPE }, app = {}, ouvrir = null, attendues = sessions.length, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
   const navigateur = await lancer({ aPart })
   try {
-    const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app, ouvrir), demande: '', vue: '#carte', ...taille })
+    const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app, ouvrir, fiches), demande: '', vue: '#carte', ...taille })
     assert.ok(await p.faire(async n => { while (!window.aide) await new Promise(ok => setTimeout(ok, 50)); return aide.attendre(() => typeof TACHES !== 'undefined' && TACHES.length === n) }, attendues), 'les tâches ne se sont pas affichées')
     await corps(p, () => p.faire(() => aide.volet()))
     assert.deepEqual(p.erreurs, [], 'une erreur a échappé à la page')
@@ -282,4 +282,101 @@ essai('téléphone : le bouton tient sous le doigt, et deux touches rapides sur 
   // Une vraie touche, elle, retire.
   await p.faire(() => document.querySelector('#leurre').remove()); await patienter(p); await toucher((await voir()).point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
   assert.equal((await titres(p)).length, 4)
+})
+
+/* ----- « Tout retirer » ----- */
+const PLAN = { liste: { depuis: Date.now() - 9e5, etapes: [{ titre: 'Bêcher', etat: 'en_cours' }] } }
+const fiche = plus => ({ forme: 2, source: 'app', principal: { estActif: false }, agents: [], anciens: 0, majLe: Date.now() - 6e4, ...plus })
+/** Les six états : « Peindre » et une session cloud vertes, « Arroser » et « Semer » grises ; le reste ne se retire pas en bloc. */
+const MELANGE = { ...BUREAU, app: AVEC_CLOUD.app,
+  sessions: [...SESSIONS.slice(0, 3), { ...SESSIONS[3], etat: 'idle' }, { ...SESSIONS[4], etat: 'idle' }, { ...SESSIONS[0], id: id(5), titre: 'Vernir', etat: 'failed' }, { ...CLOUD[1], etat: 'unread' }],
+  fiches: { [id(1)]: EQUIPE, [id(3)]: fiche(PLAN), [id(4)]: fiche({ demande: { sousTaches: [], reprise: Date.now() + 36e5 } }) } }
+const VERTES_ET_GRISES = ['Peindre', 'Arroser', 'Semer', 'Session cloud'], LE_RESTE = ['Vernir', 'Sculpter', 'Planter']
+/** Les équipes que nomme la liste ; `null` si elle est fermée. */
+const liste = p => p.faire(() => { const d = document.querySelector('#menage'); return d.open ? [...d.querySelectorAll('li b')].map(b => b.textContent) : null })
+const caché = (p, ou) => p.faire(ou => document.querySelector(ou).hidden, ou)
+const touche = async (p, key, plus = {}) => { for (const type of ['keyDown', 'keyUp']) await p.dire('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[key], text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined, ...plus }) }
+
+essai('tout retirer : une liste nomme les vertes et les grises, un second clic les retire en une seule demande', MELANGE, async p => {
+  await cliquer(p, await milieu(p, '#tout'))
+  assert.deepEqual(await liste(p), VERTES_ET_GRISES)
+  const [titre, bouton, lignes] = await p.faire(() => [...['h2', '.oui'].map(s => document.querySelector('#menage ' + s).textContent), [...document.querySelectorAll('#menage li span')].map(s => s.textContent)])
+  assert.deepEqual([titre, bouton], ['Retirer 4 équipes du suivi\u00a0?', 'Retirer ces 4 équipes'])
+  assert.match(lignes.join(' / '), /^Atelier, finie il y a 1\u00a0min, à lire \/ Jardin, en pause depuis 1\u00a0min \/ Jardin, reprend .*à \d+\u00a0h.* \/ Cloud, finie il y a 1\u00a0min, à lire$/)
+  assert.deepEqual([(await titres(p)).length, await retraits(p)], [7, []], 'rien ne part avant le second clic')
+  await patienter(p); await cliquer(p, await milieu(p, '#menage .oui'))
+  assert.deepEqual([await titres(p), await liste(p), await caché(p, '#tout')], [LE_RESTE, null, true], 'sans attendre le PC')
+  await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length))
+  assert.deepEqual([(await retraits(p)).sort(), await p.faire(() => aide.ecrits.filter(e => e.retraits?.length).length)], [[id(0), id(3), id(4), 'nuage_bbbbbb'], 1])
+  assert.deepEqual(await demandees(p), [], 'rien ne s’ouvre')
+})
+
+essai('un clic de trop sur « Tout retirer » ne vaut pas accord, et Échap ne ferme que la liste', { ...MELANGE, calme: true }, async p => {
+  assert.equal(await p.faire(() => { document.querySelector('#tout').click(); document.querySelector('#menage .oui').click(); return TACHES.length }), 7, 'un second clic un peu lent')
+  await patienter(p); await cliquer(p, await milieu(p, '#menage .oui'), 2); assert.equal((await titres(p)).length, 7, 'le second d’un double clic')
+  // Entrée gardée enfoncée sur le bouton : la liste s'ouvre sur « Annuler ».
+  await p.faire(() => { document.querySelector('#menage').close(); document.querySelector('#tout').focus() })
+  await touche(p, 'Enter'); assert.equal(await p.faire(() => document.activeElement.textContent), 'Annuler')
+  await patienter(p); await touche(p, 'Enter', { autoRepeat: true }); assert.deepEqual([(await titres(p)).length, await liste(p)], [7, null])
+  await choisir(p, 2); await p.faire(() => document.querySelector('#tout').click()); await touche(p, 'Escape')
+  assert.deepEqual([await liste(p), await p.faire(() => page.choisie)], [null, id(2)])
+  await touche(p, 'Escape'); assert.equal(await p.faire(() => page.choisie), null)
+})
+
+essai('double clic sur « Retirer ces équipes » : rien d’autre ne part ni ne s’ouvre, même si un autre bouton était dessous', { ...MELANGE, calme: true }, async p => {
+  await choisir(p, 2); await p.faire(() => document.querySelector('#tout').click()); await patienter(p)
+  const point = await milieu(p, '#menage .oui')
+  // Le bouton d'un volet resté ouvert vient juste sous la souris.
+  await p.faire((x, y) => { Object.assign(document.querySelector('#detail').style, { animation: 'none' }); Object.assign(document.querySelector('#detail .retirer').style, { position: 'fixed', margin: 0, left: x - 40 + 'px', top: y - 20 + 'px', zIndex: 9 }) }, ...point)
+  await cliquer(p, point); assert.equal(await p.faire((x, y) => document.elementFromPoint(x, y).className, ...point), 'retirer', 'aucun bouton sous la souris : cet essai ne prouve plus rien')
+  await cliquer(p, point, 2); await cliquer(p, point, 3)
+  assert.deepEqual([await titres(p), await demandees(p)], [LE_RESTE, []])
+})
+
+essai('la liste refermée, un second toucher un peu lent ne retire pas la tâche du volet arrivé dessous', { ...MELANGE, calme: true }, async p => {
+  const puisRetirer = bouton => p.faire(async bouton => { document.querySelector('#menage ' + bouton).click(); await new Promise(ok => setTimeout(ok, 150)); document.querySelector('#detail .retirer').click(); return TACHES.length }, bouton)
+  await choisir(p, 2); await p.faire(() => document.querySelector('#tout').click()); await patienter(p)
+  assert.equal(await puisRetirer('.non'), 7, 'après « Annuler »')
+  await p.faire(() => document.querySelector('#tout').click()); await patienter(p)
+  assert.equal(await puisRetirer('.oui'), 3); assert.deepEqual(await titres(p), LE_RESTE)
+  // Un vrai clic, plus tard, compte.
+  await patienter(p); await p.faire(() => document.querySelector('#detail .retirer').click()); assert.equal((await titres(p)).length, 2)
+})
+
+essai('pendant qu’on lit la liste, ce qui reprend le travail en sort, rien ne s’y ajoute ; vide, elle se ferme', MELANGE, async p => {
+  await p.faire(() => document.querySelector('#tout').click())
+  await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() }), id(0)); await p.faire(id => aide.changer(id, { etat: 'unread' }), id(2))
+  assert.deepEqual([await liste(p), await p.faire(() => document.querySelector('#menage .oui').textContent)], [VERTES_ET_GRISES.slice(1), 'Retirer ces 3 équipes'])
+  await patienter(p); await cliquer(p, await milieu(p, '#menage .oui')); assert.deepEqual(await titres(p), ['Peindre', ...LE_RESTE])
+  await p.faire(() => document.querySelector('#tout').click())
+  assert.deepEqual([await liste(p), await p.faire(() => ['h2', '.oui'].map(s => document.querySelector('#menage ' + s).textContent))], [['Planter'], ['Retirer une équipe du suivi\u00a0?', 'Retirer cette équipe']])
+  await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() }), id(2)); assert.deepEqual([await liste(p), await caché(p, '#tout')], [null, true])
+})
+
+essai('tout retirer ne porte que sur ce que montrent les filtres', MELANGE, async p => {
+  const voir = (champ, valeur) => p.faire((champ, valeur) => { filtrer(champ, valeur); const b = document.querySelector('#tout'), d = document.querySelector('#menage'); if (b.hidden) return null; b.click(); const l = [...d.querySelectorAll('li b')].map(b => b.textContent); d.close(); return l }, champ, valeur)
+  assert.deepEqual([await voir('domaine', 'Jardin'), await voir('etat', 'pause'), await voir('etat', 'attente'), await voir('domaine', '')], [['Arroser', 'Semer'], ['Arroser'], null, VERTES_ET_GRISES])
+})
+
+essai('tout retirer n’est pas enregistré : les équipes reviennent toutes, la page le dit, et un second essai passe', { ...MELANGE, calme: true }, async p => {
+  const retirerTout = async () => { await p.faire(() => document.querySelector('#tout').click()); await patienter(p); return p.faire(() => { document.querySelector('#menage .oui').click(); return TACHES.length }) }
+  await p.faire(() => { aide.panne = () => true }); assert.equal(await retirerTout(), 3)
+  assert.ok(await p.faire(() => aide.attendre(() => TACHES.length === 7)), 'elles ne sont pas revenues')
+  assert.deepEqual([await caché(p, '#manque'), await p.faire(() => document.querySelector('#manque').textContent)], [false, 'Rien n’a pu être retiré. Réessaie dans un instant.'])
+  await p.faire(() => { aide.panne = null }); assert.deepEqual([await retirerTout(), await caché(p, '#manque')], [3, true])
+  assert.ok(await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length === 4)))
+})
+
+const FOULE = Array.from({ length: 24 }, (_, n) => ({ ...SESSIONS[0], id: 'local_0a1b2c3d-2222-4222-8333-4444555566' + String(n).padStart(2, '0'), titre: 'Planche ' + n }))
+essai('il ne reste rien : la page le dit, et le bouton s’en va', { ...BUREAU, calme: true, sessions: FOULE }, async p => {
+  await p.faire(() => document.querySelector('#tout').click()); await patienter(p); await p.faire(() => document.querySelector('#menage .oui').click())
+  assert.deepEqual([await titres(p), await caché(p, '#tout'), await p.faire(() => document.querySelector('#vide b').textContent)], [[], true, 'Rien en cours'])
+})
+
+essai('téléphone : la barre tient avec les six états, la liste défile et ses boutons restent sous le doigt', { ...MELANGE, aPart: false, tel: true, largeur: 360, hauteur: 640, sessions: [...MELANGE.sessions, ...FOULE] }, async p => {
+  const barre = await p.faire(() => { const r = n => n.getBoundingClientRect(), b = r(document.querySelector('#tout')), etats = [...document.querySelectorAll('#comptes button')].map(r); return { etats: etats.length, haut: b.height, dedans: b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, libre: etats.every(e => e.right <= b.left || e.bottom <= b.top) } })
+  assert.ok(barre.haut >= 44, barre.haut + ' px'); assert.deepEqual([barre.etats, barre.dedans, barre.libre], [6, true, true])
+  await p.faire(() => document.querySelector('#tout').click())
+  const vue = await p.faire(() => { const d = document.querySelector('#menage'), r = d.getBoundingClientRect(), ul = d.querySelector('ul'), boutons = [...d.querySelectorAll('button')].map(b => b.getBoundingClientRect()); return { noms: d.querySelectorAll('li').length, dedans: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, defile: ul.scrollHeight > ul.clientHeight && ul.clientHeight > 200, boutons: boutons.map(b => b.height >= 44 && b.bottom <= r.bottom && b.right <= r.right) } })
+  assert.deepEqual(vue, { noms: 28, dedans: true, defile: true, boutons: [true, true] })
 })

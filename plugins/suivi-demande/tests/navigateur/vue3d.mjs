@@ -145,6 +145,13 @@ essai('retirer du suivi la tâche qu’on regarde : son estrade s’en va, le vo
   assert.deepEqual([Object.keys(await androides(p)).sort(), await choisie(p), await p.faire(() => document.querySelector('#detail').hidden)], [avant.filter(t => t !== titre).sort(), null, true])
 })
 
+essai('tout retirer depuis la 3D : leurs estrades s’en vont d’un coup, et la vue continue', { calme: true }, async p => {
+  const bleus = await p.faire(() => TACHES.filter(t => !['fini', 'programmee', 'pause'].includes(t.etat)).map(t => t.titre).sort())
+  assert.ok(bleus.length && bleus.length < Object.keys(await androides(p)).length, 'rien à retirer, ou rien ne reste : cet essai ne prouve plus rien')
+  await p.faire(async () => { document.querySelector('#tout').click(); await aide.dodo(600); document.querySelector('#menage .oui').click() })
+  assert.deepEqual(Object.keys(await androides(p)).sort(), bleus)
+})
+
 essai('à hauteur d’androïde, chacun répond à la souris, même au bout du rang', { calme: true }, async p => {
   const titre = 'Décor du village', combien = (await androides(p))[titre].length
   assert.equal(combien, 7)

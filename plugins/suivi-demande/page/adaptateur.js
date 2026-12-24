@@ -210,5 +210,8 @@
     return t.sansGroupe ? { genre: 'rangee' } : { genre: 'recherche', href: 'https://claude.ai/code/search' };
   }
 
-  Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe, retraitsDe });
+  /** Ce que « Tout retirer » propose : les vertes et les grises. Ce qui travaillait quand le PC s'est tu est gris aussi, mais travaille peut-être encore : jamais en bloc. */
+  const toutARetirer = taches => taches.filter(t => t.retrait && !t.fige && ['fini', 'programmee', 'pause'].includes(t.etat));
+
+  Object.assign(globalThis, { tachesDe, fraicheur, ouvertureDe, retraitsDe, toutARetirer });
 })();

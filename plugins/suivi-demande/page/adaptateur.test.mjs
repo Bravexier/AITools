@@ -6,7 +6,7 @@ import { runInThisContext } from 'node:vm'
 import { CAS, IDENTIFIANTS } from '../tests/cas-retrait.mjs'
 
 runInThisContext(readFileSync(new URL('./adaptateur.js', import.meta.url), 'utf8'))
-const { tachesDe, fraicheur, ouvertureDe, retraitsDe } = globalThis
+const { tachesDe, fraicheur, ouvertureDe, retraitsDe, toutARetirer } = globalThis
 
 const T = 1_900_000_000_000, MIN = 60_000, JOUR = 1440 * MIN
 const ligne = (etat, plus = {}) => ({ id: 'local_a', etat, depuis: T - 5 * MIN, creee: T - 60 * MIN, vivante: true, groupe: 'Atelier', titre: 'Peindre', ...plus })
@@ -164,6 +164,16 @@ test('tout se retire, sauf ce qui travaille', () => {
   // L'application la dit au travail : la retirer ne tiendrait pas, quelle que soit sa couleur ici.
   const NON = [[ici('working')], [ici('unread'), fiche({ agents: [agent('running')] })], [ici('working'), fiche({ attente: signal('?') })], [ici('working'), fiche({ ...actif, coupure })]]
   for (const cas of NON) assert.equal(retrait(...cas), false, JSON.stringify(cas))
+})
+
+test('« Tout retirer » : les vertes et les grises, jamais ce qui travaillait quand le PC s’est tu', () => {
+  const part = (l, f, a) => toutARetirer(tachesDe(app([l], a), f ? { [l.id]: f } : {}, T)).length === 1
+  const tu = { vuLe: T - 4 * MIN }, nuageVu = luLe => ({ nuage: { luLe, auRepos: 2 } })
+  const OUI = [[ici('unread')], [ici('idle'), fiche(plan)], [ici('idle'), fiche({ demande: { sousTaches: [], reprise: T + JOUR } })], [nuage('unread'), null, nuageVu(T)], [ici('unread'), null, tu], [ici('idle'), fiche(plan), tu]]
+  for (const cas of OUI) assert.equal(part(...cas), true, JSON.stringify(cas))
+  const NON = [[ici('working')], [ici('needs_input')], [ici('failed')], [ici('unread'), fiche({ blocage: signal('!') })], [ici('idle'), fiche({ attente: signal('?') })],
+    [ici('working'), fiche(actif), tu], [nuage('working'), null, nuageVu(T - 4 * MIN)], [ligne('unread')]]
+  for (const cas of NON) assert.equal(part(...cas), false, JSON.stringify(cas))
 })
 
 test('la demande vaut au moins jusqu’à la date la plus récente que la page connaît : l’horloge du téléphone peut retarder', () => {

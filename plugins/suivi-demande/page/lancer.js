@@ -22,8 +22,8 @@
     const vue = signale = Date.now(); noter(() => ({ vue })).catch(() => { signale = 0; });
   };
   // Cachée ici aussitôt, sans attendre le PC, qui peut être éteint : la demande reste dans le document, pour lui et pour les autres pages ouvertes.
-  page.retirer = async ({ ids, le }) => {
-    const date = Math.max(Date.now(), le), nouveaux = ids.map(id => ({ id, le:date }));
+  page.retirer = async (...demandes) => {
+    const nouveaux = demandes.flatMap(({ ids, le }) => ids.map(id => ({ id, le:Math.max(Date.now(), le) })));
     miens.push(...nouveaux); redessiner();
     if (base) await noter(() => ({ retraits:lesRetraits() })).catch(e => { miens = miens.filter(r => !nouveaux.includes(r)); redessiner(); throw e; });
   };
@@ -108,7 +108,8 @@
   $('#comptes').onclick = e => { const b = e.target.closest('button'); if (b) filtrer('etat', page.etat === b.dataset.etat ? '' : b.dataset.etat); };
   $('#vue').onclick = () => montrer(page.vue === 'plateau' ? 'carte' : 'plateau');
   addEventListener('hashchange', () => montrer(location.hash.slice(1), true));
-  addEventListener('keydown', e => { if (e.key === 'Escape' && page.choisie) choisir(null); });
+  $('#tout').onclick = proposerMenage; $('#menage .oui').onclick = retirerTout; $('#menage .non').onclick = fermerMenage;
+  addEventListener('keydown', e => { if (e.key === 'Escape' && page.choisie && !$('#menage').open) choisir(null); });
   annoncer('Lecture de tes conversations', 'Un instant.', 'travail');
   setTimeout(() => { if (!toutRecu()) annoncer('Toujours rien reçu', 'La page continue d’essayer. ' + siCaDure, 'travail'); }, 10e3);
   montrer(location.hash.slice(1) || 'carte', true);
