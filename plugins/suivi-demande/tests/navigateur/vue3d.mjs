@@ -139,6 +139,12 @@ essai('double clic sur un androïde : la conversation de sa tâche s’ouvre, o�
   assert.deepEqual([await choisie(p), await p.faire(() => demandes)], [titre, [titre, titre]], 'le second clic revient à la tâche du premier')
 })
 
+essai('retirer du suivi la tâche qu’on regarde : son estrade s’en va, le volet se ferme et la vue continue', { calme: true }, async p => {
+  const titre = 'Itinéraire au Japon', avant = Object.keys(await androides(p))
+  await p.faire(titre => { choisir(TACHES.find(t => t.titre === titre).id); document.querySelector('#detail .retirer').click() }, titre)
+  assert.deepEqual([Object.keys(await androides(p)).sort(), await choisie(p), await p.faire(() => document.querySelector('#detail').hidden)], [avant.filter(t => t !== titre).sort(), null, true])
+})
+
 essai('à hauteur d’androïde, chacun répond à la souris, même au bout du rang', { calme: true }, async p => {
   const titre = 'Décor du village', combien = (await androides(p))[titre].length
   assert.equal(combien, 7)
@@ -189,7 +195,10 @@ essai('faire glisser la vue ne choisit rien ; un clic dans le vide non plus, et 
 essai('téléphone : toucher un androïde ouvre le détail de sa tâche, faire glisser la vue n’ouvre rien', { tel: true, calme: true, largeur: 412, hauteur: 800 }, async p => {
   const toucher = async (ici, vers) => {
     const geste = (type, points) => p.dire('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y })) })
-    await geste('touchStart', [ici]); if (vers) await geste('touchMove', [vers]); await geste('touchEnd', []); await p.faire(() => aide.dodo(400))
+    await geste('touchStart', [ici]);
+    // Le doigt s'arrête avant de se lever : lancé, le navigateur garde son élan, et le toucher suivant ne sert qu'à l'arrêter.
+    if (vers) { await geste('touchMove', [vers]); await p.faire(() => aide.dodo(150)) }
+    await geste('touchEnd', []); await p.faire(() => aide.dodo(400))
   }
   const [titre, [chef]] = Object.entries(await androides(p)).find(([, [[x, y]]]) => x > 60 && x < 350 && y > 150 && y < 600)
   assert.equal(await p.faire((x, y) => document.elementFromPoint(x, y).tagName, ...chef), 'CANVAS')

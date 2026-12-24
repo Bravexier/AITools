@@ -270,7 +270,9 @@ essai('téléphone : le bouton tient sous le doigt, et deux touches rapides sur 
   // La tuile est mise juste où sera le bouton : le second toucher tombe dessus.
   await p.faire(() => choisir(null))
   await p.faire((x, y) => { const n = [...document.querySelectorAll('.noeud')].find(n => n.textContent.includes('Peindre')), c = n.cloneNode(true); c.onclick = () => cliquer(TACHES.find(t => t.titre === 'Peindre').id); c.id = 'leurre'; Object.assign(c.style, { position: 'fixed', transform: 'none', left: x - 60 + 'px', top: y - 20 + 'px', zIndex: 1 }); document.body.append(c) }, ...point)
+  await p.faire(() => addEventListener('click', e => { if (e.detail === 2) aide.second = document.elementFromPoint(e.clientX, e.clientY).className }, true))
   await toucher(point); await toucher(point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
+  assert.equal(await p.faire(() => aide.second), 'retirer', 'le second toucher n’est pas tombé sur le bouton : cet essai ne prouve plus rien')
   assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie)], [5, id(0)])
   // Une vraie touche, elle, retire.
   await p.faire(() => document.querySelector('#leurre').remove()); await toucher((await voir()).point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
