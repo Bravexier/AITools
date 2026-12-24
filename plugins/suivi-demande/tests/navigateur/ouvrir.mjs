@@ -302,14 +302,16 @@ const touche = async (p, key, plus = {}) => { for (const type of ['keyDown', 'ke
 essai('tout retirer : une liste nomme les vertes et les grises, un second clic les retire en une seule demande', MELANGE, async p => {
   // L'horloge du PC avance sur celle de la page : chaque demande vaut au moins jusqu'à la date de sa propre équipe.
   const avance = Date.now() + 9e6; await p.faire((id, depuis) => aide.changer(id, { depuis }), id(3), avance)
+  await p.faire(id => choisir(id), id(0))   // on vient de lire l'une d'elles : son volet est resté ouvert
   await cliquer(p, await milieu(p, '#tout'))
-  assert.deepEqual(await liste(p), VERTES_ET_GRISES)
+  assert.deepEqual([await liste(p), await p.faire(() => page.choisie)], [VERTES_ET_GRISES, id(0)])
   const [titre, bouton, lignes] = await p.faire(() => [...['h2', '.oui'].map(s => document.querySelector('#menage ' + s).textContent), [...document.querySelectorAll('#menage li span')].map(s => s.textContent)])
   assert.deepEqual([titre, bouton], ['Retirer 4 équipes du suivi\u00a0?', 'Retirer ces 4 équipes'])
   assert.match(lignes.join(' / '), /^Atelier, finie il y a 1\u00a0min, à lire \/ Jardin, en pause depuis un instant \/ Jardin, reprend .*à \d+\u00a0h.* \/ Cloud, finie il y a 1\u00a0min, à lire$/)
   assert.deepEqual([(await titres(p)).length, await retraits(p)], [7, []], 'rien ne part avant le second clic')
   await patienter(p); await cliquer(p, await milieu(p, '#menage .oui'))
   assert.deepEqual([await titres(p), await liste(p), await caché(p, '#tout')], [LE_RESTE, null, true], 'sans attendre le PC')
+  assert.deepEqual([await p.faire(() => page.choisie), await caché(p, '#detail')], [null, true], 'le volet d’une équipe retirée reste ouvert')
   await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length))
   assert.deepEqual([(await retraits(p)).sort(), await p.faire(() => aide.ecrits.filter(e => e.retraits?.length).length)], [[id(0), id(3), id(4), 'nuage_bbbbbb'], 1])
   const dates = await p.faire(() => Object.fromEntries(aide.docs['app/ouvrir'].retraits.map(r => [r.id, r.le])))
