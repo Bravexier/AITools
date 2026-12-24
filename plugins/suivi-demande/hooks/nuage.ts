@@ -1,6 +1,7 @@
-import type { EtatApp, Journal, Ligne, Nuage } from '../types'
+import type { EtatApp, Journal, Ligne, Nuage, Retirees } from '../types'
 
 import { couper, texte } from './outils'
+import { estRetiree } from './retrait'
 
 /** Une liste incomplète ne prouve aucune absence : la session qu'elle ne donne plus reste montrée ce temps-là, pas davantage. */
 const OUBLI_MS = 10 * 60_000
@@ -88,9 +89,16 @@ export const suivreLeNuage = (avant: Nuage | undefined, lue: Liste, de: { journa
  * se relit, un simple compte pour les autres. Au repos, la ligne reste si le PC
  * sait qu'elle a été lue : sa fiche, si elle en a une, se dirait encore à lire.
  */
-export const lignesDuNuage = (nuage: Nuage, journal: Journal, de: { avecTitres: boolean; maintenant: number }): { lignes: Ligne[]; auRepos: number } => {
+export const lignesDuNuage = (
+  nuage: Nuage,
+  journal: Journal,
+  de: { avecTitres: boolean; maintenant: number; retirees?: Retirees },
+): { lignes: Ligne[]; auRepos: number } => {
   const recentes = Object.entries(nuage.sessions).filter(([, une]) => de.maintenant - une.vueLe < OUBLI_MS)
+  // La liste du compte ne dit pas quand une session a bougé : le PC ne date que ses changements d'état.
+  const sontRetirees = new Set(recentes.flatMap(([ref, { etat, depuis }]) => (estRetiree({ id: `nuage_${ref}`, etat, activite: depuis }, de.retirees ?? {}) ? [ref] : [])))
   const lignes = recentes.flatMap(([ref, { etat, depuis, creee, nom }]): Ligne[] => {
+    if (sontRetirees.has(ref)) return []
     const vue = journal.vues[ref]
     const estLue = depuis > creee || (vue !== undefined && (vue.le >= creee || vue.session === journal.affichee))
     if (etat === 'idle' && (!estLue || de.maintenant - depuis >= FICHE_MS)) return []
@@ -108,5 +116,5 @@ export const lignesDuNuage = (nuage: Nuage, journal: Journal, de: { avecTitres: 
     ]
   })
 
-  return { lignes, auRepos: recentes.filter(([, une]) => une.etat === 'idle').length }
+  return { lignes, auRepos: recentes.filter(([ref, une]) => une.etat === 'idle' || sontRetirees.has(ref)).length }
 }
