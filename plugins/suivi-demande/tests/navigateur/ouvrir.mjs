@@ -208,8 +208,8 @@ essai('le retrait n’est pas enregistré : la tuile revient, le volet le dit, e
   await cliquer(p, await milieu(p, '#detail .retirer'))
   assert.ok(await p.faire(() => aide.attendre(() => page.choisie)), 'le volet ne s’est pas rouvert')
   assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie), await message()], [5, id(0), 'Elle n’a pas pu être'])
-  // Un autre volet ouvert entre-temps ne change pas sous les yeux.
-  await cliquer(p, await milieu(p, '#detail .retirer')); await p.faire(id => choisir(id), id(2))
+  // Un autre volet, ouvert avant que l'échec n'arrive, ne change pas sous les yeux.
+  await p.faire(id => { document.querySelector('#detail .retirer').click(); choisir(id) }, id(2))
   assert.ok(await p.faire(() => aide.attendre(() => TACHES.length === 5))); assert.equal(await p.faire(() => page.choisie), id(2))
   await choisir(p, 0); await p.faire(() => { aide.panne = null })
   await cliquer(p, await milieu(p, '#detail .retirer'))
