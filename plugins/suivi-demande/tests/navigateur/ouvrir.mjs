@@ -179,12 +179,14 @@ essai('onglet ordinaire : un double clic n’ouvre que le détail, même si le s
 const titres = p => p.faire(() => TACHES.map(t => t.titre))
 const retraits = p => p.faire(() => aide.docs['app/ouvrir']?.retraits?.map(r => r.id) ?? [])
 const choisir = (p, n) => p.faire(id => { choisir(id); return !!document.querySelector('#detail .retirer') }, id(n))
+/** Juste après un clic sur une tuile, le bouton ne répond pas encore. */
+const patienter = p => p.faire(() => new Promise(ok => setTimeout(ok, 600)))
 const BUREAU = { aPart: true, largeur: 1440, hauteur: 900 }, SANS_PEINDRE = ['Planter', 'Arroser', 'Semer', 'Sculpter']
 
 essai('retirer du suivi : un clic, sa tuile et le volet s’en vont, et le PC reçoit la demande', BUREAU, async p => {
   await cliquer(p, await milieu(p, '.noeud', 'Peindre'))
   assert.match(await p.faire(() => document.querySelector('#detail .retirer + .note').textContent), /^La conversation n’est pas touchée\./)
-  const avant = Date.now(); await cliquer(p, await milieu(p, '#detail .retirer'))
+  await patienter(p); const avant = Date.now(); await cliquer(p, await milieu(p, '#detail .retirer'))
   const reste = () => p.faire(() => [document.querySelector('#detail').hidden, page.choisie, [...document.querySelectorAll('.noeud, .ask')].filter(n => n.textContent.includes('Peindre')).length])
   assert.deepEqual([(await titres(p)).sort(), await reste()], [SANS_PEINDRE.toSorted(), [true, null, 0]], 'sans attendre le PC')
   const [demande] = await p.faire(async () => { await aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length); return aide.docs['app/ouvrir'].retraits })
@@ -245,7 +247,7 @@ essai('le PC est éteint : ce qu’il disait au travail se retire aussi', { ...B
 })
 
 essai('double clic sur « Retirer » : une seule est retirée, rien ne s’ouvre, même si une autre tuile était dessous', { ...BUREAU, calme: true }, async p => {
-  await cliquer(p, await milieu(p, '.noeud', 'Peindre'))
+  await cliquer(p, await milieu(p, '.noeud', 'Peindre')); await patienter(p)
   const point = await milieu(p, '#detail .retirer'); await cliquer(p, point)
   // Le volet parti, une autre tuile vient sous la souris.
   await p.faire((x, y) => { const n = document.querySelector('.noeud'); Object.assign(n.style, { position: 'fixed', transform: 'none', left: x - 40 + 'px', top: y - 20 + 'px', zIndex: 9 }); document.body.append(n) }, ...point)
@@ -264,17 +266,20 @@ essai('au clavier : Entrée sur le bouton suffit', BUREAU, async p => {
 })
 
 essai('téléphone : le bouton tient sous le doigt, et deux touches rapides sur une tuile ne retirent rien', { tel: true, largeur: 390, hauteur: 780 }, async (p) => {
-  const toucher = async ([x, y]) => { await p.dire('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.dire('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) }
+  // Datées : sur un ordinateur chargé, deux touches envoyées l'une après l'autre arriveraient trop tard pour compter comme un double toucher.
+  const toucher = async ([x, y], quand = Date.now() / 1000) => { await p.dire('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: quand }); await p.dire('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: quand + 0.02 }) }
   const voir = () => p.faire(async () => { const b = document.querySelector('#detail .retirer'); b.scrollIntoView({ block: 'nearest' }); await new Promise(ok => setTimeout(ok, 300)); const r = b.getBoundingClientRect(); return { haut: r.height, dedans: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, point: [(r.left + r.right) / 2, (r.top + r.bottom) / 2] } })
   await choisir(p, 0); const { haut, dedans, point } = await voir(); assert.ok(haut >= 44 && dedans, `${haut} px`)
   // La tuile est mise juste où sera le bouton : le second toucher tombe dessus.
   await p.faire(() => choisir(null))
   await p.faire((x, y) => { const n = [...document.querySelectorAll('.noeud')].find(n => n.textContent.includes('Peindre')), c = n.cloneNode(true); c.onclick = () => cliquer(TACHES.find(t => t.titre === 'Peindre').id); c.id = 'leurre'; Object.assign(c.style, { position: 'fixed', transform: 'none', left: x - 60 + 'px', top: y - 20 + 'px', zIndex: 1 }); document.body.append(c) }, ...point)
   await p.faire(() => addEventListener('click', e => { if (e.detail === 2) aide.second = document.elementFromPoint(e.clientX, e.clientY).className }, true))
-  await toucher(point); await toucher(point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
+  const t0 = Date.now() / 1000; await toucher(point, t0); await toucher(point, t0 + 0.15); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
   assert.equal(await p.faire(() => aide.second), 'retirer', 'le second toucher n’est pas tombé sur le bouton : cet essai ne prouve plus rien')
   assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie)], [5, id(0)])
+  // Un peu plus espacées, elles ne comptent plus comme un double toucher : la seconde visait encore la tuile, pas le bouton arrivé dessous.
+  assert.equal(await p.faire(id => { choisir(null); cliquer(id); document.querySelector('#detail .retirer').click(); return TACHES.length }, id(0)), 5)
   // Une vraie touche, elle, retire.
-  await p.faire(() => document.querySelector('#leurre').remove()); await toucher((await voir()).point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
+  await p.faire(() => document.querySelector('#leurre').remove()); await patienter(p); await toucher((await voir()).point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
   assert.equal((await titres(p)).length, 4)
 })

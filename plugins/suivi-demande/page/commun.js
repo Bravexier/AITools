@@ -176,7 +176,8 @@ function ouvrir(t, sobre) {
 let nonRetiree = null;   // la tâche dont le dernier retrait n'a pas pu s'enregistrer
 function retirer(id) {
   const t = TACHES.find(x => x.id === id);
-  if (!t?.retrait) return;
+  // Au doigt, un second toucher un peu lent ne compte pas comme un double : il visait encore la tuile, pas le bouton arrivé dessous.
+  if (!t?.retrait || performance.now() - clicLe < 500) return;
   nonRetiree = null; tuile = id;   // elle n'est plus là : le second clic d'un double clic ne doit rien atteindre d'autre
   page.retirer(t.retrait).catch(() => {
     nonRetiree = id;
@@ -243,8 +244,8 @@ function choisir(id, sansVue) {
 /* ---------- Un robot, sur sa tuile, dans une équipe ou en 3D : un clic ouvre le détail de sa tâche, un double clic sa conversation ----------
    Le premier clic sort le volet et fait bouger la vue : le second peut tomber sur une autre tuile, un bouton, un lien.
    Où qu'il tombe, il revient donc à la tâche du premier, et à elle seule. */
-let tuile = null;   // la tâche du dernier clic
-const cliquer = id => { choisir(id); tuile = id; };
+let tuile = null, clicLe = -Infinity;   // la tâche du dernier clic, et son heure
+const cliquer = id => { choisir(id); tuile = id; clicLe = performance.now(); };
 addEventListener('mousedown', e => { if (e.detail < 2) tuile = null; else if (tuile) e.preventDefault(); }, true);   // sans cela, il choisirait un mot du volet
 addEventListener('click', e => {
   if (e.detail < 2 || !tuile) return;
