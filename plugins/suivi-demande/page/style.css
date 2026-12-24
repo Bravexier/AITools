@@ -156,11 +156,14 @@ select{min-height:36px;padding:0 10px;background:var(--nuit2);border:1px solid v
 #menage{width:min(480px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:20px 22px;background:#0d0a1c;color:var(--encre);border:1px solid var(--trait);border-radius:4px;box-shadow:0 24px 80px #000}
 #menage[open]{display:flex;flex-direction:column} #menage::backdrop{background:rgba(7,6,15,.74)}
 #menage h2{margin:0;font:700 20px/1.2 var(--titre)} #menage p{margin:7px 0 0;color:var(--sourd)}
-#menage ul{flex:0 1 auto;min-height:0;overflow:auto;margin:14px 0 18px;padding:0;list-style:none}
+/* Une lueur au bord où la liste continue : sur un téléphone, rien d'autre ne dit qu'elle défile. Au bout, un cache qui défile avec elle l'éteint. */
+#menage ul{flex:0 1 auto;min-height:0;overflow:auto;margin:14px 0 18px;padding:0;list-style:none;
+  background:linear-gradient(#0d0a1c 50%,transparent) top/100% 40px local,linear-gradient(transparent,#0d0a1c 50%) bottom/100% 40px local,linear-gradient(rgba(164,92,255,.5),transparent) 0 1px/100% 14px,linear-gradient(transparent,rgba(164,92,255,.5)) 0 calc(100% - 1px)/100% 14px;background-repeat:no-repeat}
 #menage li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 12px;align-items:center;padding:7px 0} #menage li .tete{width:34px;height:34px;grid-row:span 2}
 #menage li b{align-self:end;font:600 15.5px/1.2 var(--titre)} #menage li span{align-self:start;margin-top:2px;font-size:14px;line-height:1.2;color:var(--sourd)}
 #menage div{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px} #menage button{min-height:44px;padding:0 16px;font:600 15px var(--titre);border:1px solid var(--trait);border-radius:3px}
 #menage .non:hover{background:#2a1b52} #menage .oui{color:#0b0618;background:var(--neon);border-color:var(--neon)} #menage .oui:hover{background:#b87dff}
+@media (max-width:400px){#menage{padding:18px 16px} #menage button{padding:0 12px}}
 
 /* ---------- Plateau 3D ---------- */
 #v-plateau{overflow:hidden}

@@ -197,11 +197,12 @@ function proposerMenage() {
   $('#menage').showModal(); $('#menage ul').scrollTop = 0; sansSuite();
 }
 function dessinerMenage() {
-  const d = $('#menage'), liste = toutARetirer(TACHES).filter(t => menage.includes(t.id)), n = liste.length, etat = t => ligneEtat(t, true);
+  const d = $('#menage'), liste = toutARetirer(TACHES).filter(t => menage.includes(t.id)), n = liste.length;
+  const etat = t => { const dit = ligneEtat(t, true); return dit[0].toLowerCase() + dit.slice(1); };
   menage = liste.map(t => t.id); if (!n) return fermerMenage();
   ecrire($('h2', d), esc(`Retirer ${n > 1 ? n + ' équipes' : 'une équipe'} du suivi ?`));
   ecrire($('p', d), n > 1 ? 'Leurs conversations ne sont pas touchées. Une équipe qui reprend le travail revient ici, sans son ancien plan.' : 'La conversation n’est pas touchée. L’équipe revient ici, sans son ancien plan, si elle reprend le travail.');
-  ecrire($('ul', d), liste.map(t => `<li class="e-${t.etat}">${tete(t.etat, !t.chef)}<b>${esc(t.titre)}</b><span>${esc(`${t.domaine}, ${etat(t)[0].toLowerCase()}${etat(t).slice(1)}`)}</span></li>`).join(''));
+  ecrire($('ul', d), liste.map(t => `<li class="e-${t.etat}">${tete(t.etat, !t.chef)}<b>${esc(t.titre)}</b><span>${esc(t.domaine + ', ' + etat(t))}</span></li>`).join(''));
   ecrire($('.oui', d), n > 1 ? `Retirer ces ${n} équipes` : 'Retirer cette équipe');
 }
 function retirerTout() {

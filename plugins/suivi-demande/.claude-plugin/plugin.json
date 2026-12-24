@@ -1,6 +1,6 @@
 {
   "name": "suivi-demande",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Toutes les conversations en cours et leurs équipes dans une seule page : état, plan, agents, attentes, remplis sans jeton par la session elle-même.",
   "types": "./types/index.d.ts",
   "userConfig": {

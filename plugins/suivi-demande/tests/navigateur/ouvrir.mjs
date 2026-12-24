@@ -246,12 +246,14 @@ essai('le PC est éteint : ce qu’il disait au travail se retire aussi', { ...B
   assert.deepEqual([(await titres(p)).includes('Sculpter'), await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length === 1))], [false, true])
 })
 
-essai('double clic sur « Retirer » : une seule est retirée, rien ne s’ouvre, même si une autre tuile était dessous', { ...BUREAU, calme: true }, async p => {
-  await cliquer(p, await milieu(p, '.noeud', 'Peindre')); await patienter(p)
-  const point = await milieu(p, '#detail .retirer'); await cliquer(p, point)
-  // Le volet parti, une autre tuile vient sous la souris.
+/** Met une tuile restée à l'écran juste sous la souris : ce qu'un double clic atteindrait une fois le premier passé. */
+const glisserUneTuile = async (p, point) => {
   await p.faire((x, y) => { const n = document.querySelector('.noeud'); Object.assign(n.style, { position: 'fixed', transform: 'none', left: x - 40 + 'px', top: y - 20 + 'px', zIndex: 9 }); document.body.append(n) }, ...point)
   assert.ok(await p.faire((x, y) => !!document.elementFromPoint(x, y).closest('.noeud'), ...point), 'aucune tuile sous la souris : cet essai ne prouve plus rien')
+}
+essai('double clic sur « Retirer » : une seule est retirée, rien ne s’ouvre, même si une autre tuile était dessous', { ...BUREAU, calme: true }, async p => {
+  await cliquer(p, await milieu(p, '.noeud', 'Peindre')); await patienter(p)
+  const point = await milieu(p, '#detail .retirer'); await cliquer(p, point); await glisserUneTuile(p, point)
   await cliquer(p, point, 2); await cliquer(p, point, 3)
   assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie), await demandees(p), (await retraits(p)).length], [4, null, [], 1])
 })
@@ -298,16 +300,20 @@ const caché = (p, ou) => p.faire(ou => document.querySelector(ou).hidden, ou)
 const touche = async (p, key, plus = {}) => { for (const type of ['keyDown', 'keyUp']) await p.dire('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[key], text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined, ...plus }) }
 
 essai('tout retirer : une liste nomme les vertes et les grises, un second clic les retire en une seule demande', MELANGE, async p => {
+  // L'horloge du PC avance sur celle de la page : chaque demande vaut au moins jusqu'à la date de sa propre équipe.
+  const avance = Date.now() + 9e6; await p.faire((id, depuis) => aide.changer(id, { depuis }), id(3), avance)
   await cliquer(p, await milieu(p, '#tout'))
   assert.deepEqual(await liste(p), VERTES_ET_GRISES)
   const [titre, bouton, lignes] = await p.faire(() => [...['h2', '.oui'].map(s => document.querySelector('#menage ' + s).textContent), [...document.querySelectorAll('#menage li span')].map(s => s.textContent)])
   assert.deepEqual([titre, bouton], ['Retirer 4 équipes du suivi\u00a0?', 'Retirer ces 4 équipes'])
-  assert.match(lignes.join(' / '), /^Atelier, finie il y a 1\u00a0min, à lire \/ Jardin, en pause depuis 1\u00a0min \/ Jardin, reprend .*à \d+\u00a0h.* \/ Cloud, finie il y a 1\u00a0min, à lire$/)
+  assert.match(lignes.join(' / '), /^Atelier, finie il y a 1\u00a0min, à lire \/ Jardin, en pause depuis un instant \/ Jardin, reprend .*à \d+\u00a0h.* \/ Cloud, finie il y a 1\u00a0min, à lire$/)
   assert.deepEqual([(await titres(p)).length, await retraits(p)], [7, []], 'rien ne part avant le second clic')
   await patienter(p); await cliquer(p, await milieu(p, '#menage .oui'))
   assert.deepEqual([await titres(p), await liste(p), await caché(p, '#tout')], [LE_RESTE, null, true], 'sans attendre le PC')
   await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length))
   assert.deepEqual([(await retraits(p)).sort(), await p.faire(() => aide.ecrits.filter(e => e.retraits?.length).length)], [[id(0), id(3), id(4), 'nuage_bbbbbb'], 1])
+  const dates = await p.faire(() => Object.fromEntries(aide.docs['app/ouvrir'].retraits.map(r => [r.id, r.le])))
+  assert.deepEqual([dates[id(3)], dates[id(0)] < avance - 8e6], [avance, true])
   assert.deepEqual(await demandees(p), [], 'rien ne s’ouvre')
 })
 
@@ -323,7 +329,13 @@ essai('un clic de trop sur « Tout retirer » ne vaut pas accord, et Échap ne f
   await touche(p, 'Escape'); assert.equal(await p.faire(() => page.choisie), null)
 })
 
-essai('double clic sur « Retirer ces équipes » : rien d’autre ne part ni ne s’ouvre, même si un autre bouton était dessous', { ...MELANGE, calme: true }, async p => {
+essai('double clic sur « Retirer ces équipes » : rien ne s’ouvre, même si une tuile était dessous', { ...MELANGE, calme: true }, async p => {
+  await p.faire(() => document.querySelector('#tout').click()); await patienter(p)
+  const point = await milieu(p, '#menage .oui'); await cliquer(p, point); await glisserUneTuile(p, point); await cliquer(p, point, 2)
+  assert.deepEqual([await titres(p), await p.faire(() => page.choisie), await demandees(p)], [LE_RESTE, null, []])
+})
+
+essai('double clic sur « Retirer ces équipes » : rien d’autre ne part, même si le bouton d’un volet était dessous', { ...MELANGE, calme: true }, async p => {
   await choisir(p, 2); await p.faire(() => document.querySelector('#tout').click()); await patienter(p)
   const point = await milieu(p, '#menage .oui')
   // Le bouton d'un volet resté ouvert vient juste sous la souris.
@@ -347,8 +359,9 @@ essai('pendant qu’on lit la liste, ce qui reprend le travail en sort, rien ne 
   await p.faire(() => document.querySelector('#tout').click())
   await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() }), id(0)); await p.faire(id => aide.changer(id, { etat: 'unread' }), id(2))
   assert.deepEqual([await liste(p), await p.faire(() => document.querySelector('#menage .oui').textContent)], [VERTES_ET_GRISES.slice(1), 'Retirer ces 3 équipes'])
+  await p.faire(id => aide.changer(id, { etat: 'unread', depuis: Date.now() }), id(0)); assert.deepEqual(await liste(p), VERTES_ET_GRISES.slice(1), 'son nouveau résultat n’était pas dans la liste')
   await patienter(p); await cliquer(p, await milieu(p, '#menage .oui')); assert.deepEqual(await titres(p), ['Peindre', ...LE_RESTE])
-  await p.faire(() => document.querySelector('#tout').click())
+  await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() }), id(0)); await p.faire(() => document.querySelector('#tout').click())
   assert.deepEqual([await liste(p), await p.faire(() => ['h2', '.oui'].map(s => document.querySelector('#menage ' + s).textContent))], [['Planter'], ['Retirer une équipe du suivi\u00a0?', 'Retirer cette équipe']])
   await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() }), id(2)); assert.deepEqual([await liste(p), await caché(p, '#tout')], [null, true])
 })
@@ -374,9 +387,10 @@ essai('il ne reste rien : la page le dit, et le bouton s’en va', { ...BUREAU, 
 })
 
 essai('téléphone : la barre tient avec les six états, la liste défile et ses boutons restent sous le doigt', { ...MELANGE, aPart: false, tel: true, largeur: 360, hauteur: 640, sessions: [...MELANGE.sessions, ...FOULE] }, async p => {
-  const barre = await p.faire(() => { const r = n => n.getBoundingClientRect(), b = r(document.querySelector('#tout')), etats = [...document.querySelectorAll('#comptes button')].map(r); return { etats: etats.length, haut: b.height, dedans: b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, libre: etats.every(e => e.right <= b.left || e.bottom <= b.top) } })
+  // Comparé à la largeur du téléphone : `innerWidth` grandit avec ce qui déborde.
+  const barre = await p.faire(() => { const r = n => n.getBoundingClientRect(), b = r(document.querySelector('#tout')), etats = [...document.querySelectorAll('#comptes button')].map(r); return { etats: etats.length, haut: b.height, dedans: b.right <= 360 && document.documentElement.scrollWidth <= 360, libre: etats.every(e => e.right <= b.left || e.bottom <= b.top) } })
   assert.ok(barre.haut >= 44, barre.haut + ' px'); assert.deepEqual([barre.etats, barre.dedans, barre.libre], [6, true, true])
   await p.faire(() => document.querySelector('#tout').click())
-  const vue = await p.faire(() => { const d = document.querySelector('#menage'), r = d.getBoundingClientRect(), ul = d.querySelector('ul'), boutons = [...d.querySelectorAll('button')].map(b => b.getBoundingClientRect()); return { noms: d.querySelectorAll('li').length, dedans: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, defile: ul.scrollHeight > ul.clientHeight && ul.clientHeight > 200, boutons: boutons.map(b => b.height >= 44 && b.bottom <= r.bottom && b.right <= r.right) } })
-  assert.deepEqual(vue, { noms: 28, dedans: true, defile: true, boutons: [true, true] })
+  const vue = await p.faire(() => { const d = document.querySelector('#menage'), r = d.getBoundingClientRect(), ul = d.querySelector('ul'), boutons = [...d.querySelectorAll('button')].map(b => b.getBoundingClientRect()); return { noms: d.querySelectorAll('li').length, dedans: r.left >= 0 && r.right <= 360 && r.top >= 0 && r.bottom <= 640, defile: ul.scrollHeight > ul.clientHeight && ul.clientHeight > 200, boutons: boutons.map(b => b.height >= 44 && b.bottom <= r.bottom && b.right <= r.right), cote: boutons[0].top === boutons[1].top, focus: document.activeElement.textContent } })
+  assert.deepEqual(vue, { noms: 28, dedans: true, defile: true, boutons: [true, true], cote: true, focus: 'Annuler' })
 })
