@@ -29,7 +29,10 @@ async function relier(adresse) {
 /** `aPart` : une fenêtre sans onglets, celle d'un raccourci `--app=` ; elle ne tient qu'une page. */
 export async function lancer({ aPart = false } = {}) {
   const profil = mkdtempSync(join(tmpdir(), 'suivi-essais-')), carnet = join(profil, 'DevToolsActivePort')
-  const programme = spawn(PROGRAMME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', aPart ? '--app=data:text/html,essai' : 'about:blank'], { stdio: 'ignore' }), fin = once(programme, 'exit')
+  // Sans extensions : dans un profil neuf, Chrome télécharge celles que d'autres logiciels déclarent sur l'ordinateur, et laisse 9 Mo dans Temp si on le ferme avant la fin.
+  // Et ce qu'il écrirait encore dans Temp part avec le profil.
+  const env = { ...process.env, TMP: profil, TEMP: profil }
+  const programme = spawn(PROGRAMME, ['--headless=new', '--disable-extensions', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check', '--mute-audio', '--hide-scrollbars', '--ignore-gpu-blocklist', aPart ? '--app=data:text/html,essai' : 'about:blank'], { stdio: 'ignore', env }), fin = once(programme, 'exit')
   for (let i = 0; i < 300 && !existsSync(carnet); i++) await dodo(100)
   const port = readFileSync(carnet, 'utf8').split('\n')[0].trim(), http = (chemin, options) => fetch(`http://127.0.0.1:${port}/json/${chemin}`, options)
 
@@ -59,5 +62,5 @@ export async function lancer({ aPart = false } = {}) {
       } }
   }
   // Sur un ordinateur chargé, le navigateur est lent à naître, à mourir, puis à lâcher son dossier : on l'attend chaque fois.
-  return { ouvrir, async fermer() { programme.kill(); await fin; rmSync(profil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } }
+  return { ouvrir, numero: programme.pid, async fermer() { programme.kill(); await fin; rmSync(profil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } }
 }
