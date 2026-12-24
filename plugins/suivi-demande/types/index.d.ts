@@ -248,12 +248,19 @@ export type EtatApplication = {
 
 /**
  * Le document `app/ouvrir`, que seule la page écrit : quand on s'en est servi
- * pour la dernière fois, et la conversation qu'un clic demande d'ouvrir.
+ * pour la dernière fois, la conversation qu'un clic demande d'ouvrir, et
+ * celles qu'elle a retirées du suivi.
  */
-export type Ouverture = { vue?: number; clic?: Clic }
+export type Ouverture = { vue?: number; clic?: Clic; retraits: Retrait[] }
 
 /** `numero` ne sert qu'une fois : le même clic, relu, n'ouvre rien. */
 export type Clic = { id: string; le: number; numero: string }
+
+/** `id` : une conversation du PC, une session cloud vue d'ici (`nuage_…`) ou la fiche qu'elle écrit (`cloud_…`). Rien de ce qui date d'avant `le` ne se montre plus. */
+export type Retrait = { id: string; le: number }
+
+/** Les demandes de retrait que le PC a retenues (`retirees`), par identifiant : chaque conversation y lit la sienne. */
+export type Retirees = Readonly<Record<string, number>>
 
 /** Le document `sessions/<id>`, écrit par la session elle-même. */
 export type Fiche = {

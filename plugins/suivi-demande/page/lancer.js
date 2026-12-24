@@ -1,6 +1,7 @@
 /* ---------- Démarrage : la base, puis tout ce qui se redessine quand elle change ---------- */
 {
-  let app = null, fiches = {}, recu = { app:false, fiches:false }, prevu = 0;
+  let app = null, fiches = {}, retraits = [], recu = { app:false, fiches:false, ouvrir:false }, prevu = 0;
+  const toutRecu = () => Object.values(recu).every(Boolean);
   // Claude n'annonce les données d'une page que sur le web et l'ordinateur : l'application du téléphone peut ne pas les donner.
   const siCaDure = tactile && /\bClaude\//.test(navigator.userAgent) ? 'Si ça dure, ouvre cette page dans le navigateur du téléphone : l’application Claude n’a peut-être pas accès à ses données.' : 'Si ça dure, recharge la page.';
 
@@ -11,18 +12,26 @@
   };
 
   /* Le PC lit `app/ouvrir` : souvent pendant qu'on se sert de la page, rarement sinon. Une écriture à la fois ;
-     `update` garde ce que l'autre champ dit, et `set` crée le document la première fois. */
-  let base = null, signale = 0, derniere = Promise.resolve();
-  const noter = champs => derniere = derniere.catch(() => {}).then(() => { const d = base.doc('app/ouvrir'); return d.update(champs).catch(() => d.set(champs)); });
+     `update` garde ce que les autres champs disent. `set` crée le document la première fois ; s'il le réécrit, il redonne
+     les retraits, que le PC n'a peut-être pas encore lus. */
+  let base = null, signale = 0, derniere = Promise.resolve(), miens = [];
+  const lesRetraits = () => retraitsDe(retraits, miens);
+  const noter = dire => derniere = derniere.catch(() => {}).then(() => { const d = base.doc('app/ouvrir'), champs = dire(); return d.update(champs).catch(() => d.set({ retraits:lesRetraits(), ...champs })); });
   const signaler = () => {
     if (!base || !page.parLePc || Date.now() - signale < 60e3 || ouvertureIci({ lien:'local_00000000-0000-4000-8000-000000000000' }).genre !== 'relais') return;
-    signale = Date.now(); noter({ vue: signale }).catch(() => { signale = 0; });
+    const vue = signale = Date.now(); noter(() => ({ vue })).catch(() => { signale = 0; });
+  };
+  // Cachée ici aussitôt, sans attendre le PC, qui peut être éteint : la demande reste dans le document, pour lui et pour les autres pages ouvertes.
+  page.retirer = async ({ ids, le }) => {
+    const date = Math.max(Date.now(), le), nouveaux = ids.map(id => ({ id, le:date }));
+    miens.push(...nouveaux); redessiner();
+    if (base) await noter(() => ({ retraits:lesRetraits() })).catch(e => { miens = miens.filter(r => !nouveaux.includes(r)); redessiner(); throw e; });
   };
   for (const geste of ['pointermove', 'pointerdown', 'keydown']) addEventListener(geste, signaler, { passive:true });
 
   function redessiner() {
-    if (!recu.app || !recu.fiches) return;
-    TACHES = tachesDe(app, fiches, Date.now());
+    if (!toutRecu()) return;
+    TACHES = tachesDe(app, fiches, Date.now(), lesRetraits());
     leverLesFiltresVides();
     const { estPerimee, minutes } = fraicheur(app, Date.now()), nuage = app?.nuage?.auRepos;
     const repos = app?.auRepos ? pluriel(app.auRepos, 'conversation', 'conversations') + ' au repos' + (nuage ? `, ${nuage} dans le cloud` : '') : nuage ? pluriel(nuage, 'session cloud', 'sessions cloud') + ' au repos' : '';
@@ -44,21 +53,22 @@
   const bientot = () => { if (!prevu) prevu = setTimeout(() => { prevu = 0; redessiner(); }, 60); };
 
   const panne = () => {
-    if (recu.app) return void setTimeout(brancher, 15e3);   // on garde à l'écran les dernières nouvelles
+    if (toutRecu()) return void setTimeout(brancher, 15e3);   // on garde à l'écran les dernières nouvelles
     annoncer('La base de cette page ne répond pas', 'Nouvel essai dans 15 secondes. ' + siCaDure, 'bloque'); setTimeout(brancher, 15e3);
   };
   async function brancher() {
     if (!window.claude?.use) {   // ouverte depuis le disque : des données inventées
       await new Promise((ok, non) => { const s = document.createElement('script'); s.src = 'exemple.js'; s.onload = ok; s.onerror = non; document.head.append(s); }).catch(() => {});
       if (typeof exemple !== 'function') return annoncer('Cette page se lit dans Claude', 'Ouvre-la depuis claude.ai ou l’application.', 'bloque');
-      ({ app, fiches } = exemple()); recu = { app:true, fiches:true }; return redessiner();
+      ({ app, fiches } = exemple()); recu = { app:true, fiches:true, ouvrir:true }; return redessiner();
     }
     try {
       const db = await window.claude.use('db'); if (!db) return panne();
-      base = db; page.demander = (id, numero) => { const le = Date.now(); return noter({ vue:le, id, le, numero }); };
+      base = db; page.demander = (id, numero) => { const le = Date.now(); return noter(() => ({ vue:le, id, le, numero })); };
       let estTombee = false; const tomber = () => { if (!estTombee) { estTombee = true; stops.forEach(s => s?.()); panne(); } }, stops = [];
       stops.push(db.doc('app/etat').onSnapshot(s => { app = s.exists ? s.data() : null; recu.app = true; bientot(); }, tomber));
       stops.push(db.collection('sessions').onSnapshot(s => { fiches = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); recu.fiches = true; bientot(); }, tomber));
+      stops.push(db.doc('app/ouvrir').onSnapshot(s => { retraits = s.exists ? s.data().retraits : []; recu.ouvrir = true; bientot(); }, tomber));
     } catch { panne(); }
   }
 
@@ -100,7 +110,7 @@
   addEventListener('hashchange', () => montrer(location.hash.slice(1), true));
   addEventListener('keydown', e => { if (e.key === 'Escape' && page.choisie) choisir(null); });
   annoncer('Lecture de tes conversations', 'Un instant.', 'travail');
-  setTimeout(() => { if (!recu.app || !recu.fiches) annoncer('Toujours rien reçu', 'La page continue d’essayer. ' + siCaDure, 'travail'); }, 10e3);
+  setTimeout(() => { if (!toutRecu()) annoncer('Toujours rien reçu', 'La page continue d’essayer. ' + siCaDure, 'travail'); }, 10e3);
   montrer(location.hash.slice(1) || 'carte', true);
   brancher(); preparerLaFenetre();
   setInterval(redessiner, 20e3);   // les durées avancent, et des nouvelles trop vieilles se voient

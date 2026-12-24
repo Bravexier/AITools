@@ -145,13 +145,15 @@ test('une session qui ne veille pas ne lit pas la page', REGLE, async ($, on) =>
 })
 
 for (const plateforme of ['macos', 'linux', undefined]) {
-  test(`ailleurs que sous Windows (${plateforme}) : la page ne le propose pas, rien n’est lu`, REGLE, async ($, on) => {
+  test(`ailleurs que sous Windows (${plateforme}) : la page ne le propose pas, rien ne s’ouvre`, REGLE, async ($, on) => {
     const un = monde(on, unPc({ plateforme: plateforme as string }))
     await demarrer($)
-    cliquer(un, DEPART, { id: VOISINE })
-    await avancer(un.temps, 12_000)
+    await avancer(un.temps, 10_000)
+    cliquer(un, DEPART + 10_000, { id: VOISINE })
+    await avancer(un.temps, 6000)
     expect(etatDe(un).ouvre).toBeUndefined()
-    expect(lectures(un)).toBe(0)
+    // Le document se lit quand même : la page y demande aussi ses retraits.
+    expect(lectures(un)).toBeGreaterThan(0)
     expect(un.lances).toEqual([])
   })
 }

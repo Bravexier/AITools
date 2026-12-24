@@ -2,6 +2,7 @@ import type { Clic, EtatApplication, Journal, Ouverture } from '../types'
 
 import { repereDe } from './nuage'
 import { nombre, texte } from './outils'
+import { lireRetraits } from './retrait'
 
 /** La page se signale au plus une fois par minute quand on s'en sert ; au-delà, elle est laissée de côté. */
 const VUE_MS = 3 * 60_000
@@ -17,10 +18,11 @@ export const lireOuverture = (brut: Readonly<Record<string, unknown>>): Ouvertur
   return {
     ...(vue !== undefined && { vue }),
     ...(id !== undefined && le !== undefined && numero !== undefined && { clic: { id, le, numero } }),
+    retraits: lireRetraits(brut.retraits),
   }
 }
 
-export const sertEncore = ({ vue }: Ouverture, maintenant: number) => vue !== undefined && Math.abs(maintenant - vue) < VUE_MS
+export const sertEncore = ({ vue }: Pick<Ouverture, 'vue'>, maintenant: number) => vue !== undefined && Math.abs(maintenant - vue) < VUE_MS
 
 /** Seulement une conversation que la page montre : une cachée ne s'ouvre pas, même si on la nomme. */
 export const estOuvrable = ({ id, le }: Clic, etat: EtatApplication | undefined, maintenant: number) =>

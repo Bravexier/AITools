@@ -6,6 +6,7 @@ import type {
   Bail,
   Cachees,
   Cadre,
+  Clic,
   Conversation,
   Demande,
   EtatApplication,
@@ -15,6 +16,8 @@ import type {
   JaugeSemaine,
   Journal,
   Nuage,
+  Retirees,
+  Retrait,
   Signal,
   SousTache,
   Suivi,
@@ -39,6 +42,7 @@ import { lignesDuNuage, lireLeNuage, repereDe, suivreLeNuage } from './nuage'
 import { nombre, texte } from './outils'
 import { estOuvrable, lienDe, lireOuverture, sertEncore } from './ouverture'
 import { aAvance, estDuProprietaire, estInachevee, finirListe, lireFin, lireListe } from './plan'
+import { agentsDepuis, estRetiree, noterLesRetraits, suiviDepuis } from './retrait'
 import {
   composerEtat,
   estCachee,
@@ -195,6 +199,9 @@ const releverLesCompteurs = async ($: EngineInterface) => {
   }
 }
 
+/** Quand la page a retiré cette conversation pour la dernière fois : rien de ce qui date d'avant ne s'y montre plus. */
+let retraitVu = -Infinity
+
 const releverLesAgents = async ($: EngineInterface) => {
   const liste = await $.agent.list()
   const maintenant = await $.clock.now()
@@ -216,7 +223,7 @@ const releverLesAgents = async ($: EngineInterface) => {
   const disparus = avant
     .filter(un => !releve.some(autre => autre.id === un.id))
     .map(un => (estAuTravail(un) ? { ...un, statut: 'killed', fin: maintenant } : un))
-  const suite = [...disparus, ...releve].slice(-60)
+  const suite = agentsDepuis([...disparus, ...releve], retraitVu).slice(-60)
   if (JSON.stringify(avant) !== JSON.stringify(suite)) await update($, agents, () => suite)
 }
 
@@ -298,24 +305,34 @@ const reglageDuNuage = async ($: EngineInterface): Promise<ReglageDuNuage> => {
 /** Ce que `/suivi` a gardé, tel quel : s'il change avant l'envoi, ce qui allait partir n'en a plus le droit. */
 const empreinteDesGardees = async ($: EngineInterface) => JSON.stringify([await $.store.get('cachees'), await $.store.get('nuage')])
 
+/** Ce que la page a retiré du suivi, gardé pour toutes les conversations du PC. */
+const lesRetirees = async ($: EngineInterface) => ((await $.store.get('retirees')) ?? {}) as Retirees
+
 const refusDesCachees = (inconnus: readonly string[]) =>
   inconnus.length > 0
     ? `rien n’est écrit : le réglage \`caches\` nomme un groupe inconnu (${inconnus.join(', ')})`
     : 'rien n’est écrit : le réglage `caches` est vide (écris `aucun` s’il n’y a rien à cacher)'
 
+/** Ce que le PC garde d'une conversation. */
+type Garde = { suivi: Suivi; agents: Agent[] }
+
 let derniereSauvegarde = ''
 let estRestauree = false
 
 /** Garde la fiche au-delà d'un redémarrage : `$.state` ne survit qu'à un rechargement du mod. `retenue:` dit au veilleur qu'elle a encore quelque chose à montrer. */
-const sauver = async ($: EngineInterface) => {
-  const id = await identifiant($)
-  if (id === undefined || !estRestauree) return
-  const garde = { suivi: await read($, suivi), agents: (await read($, agents)).slice(-40) }
-  const empreinte = JSON.stringify(garde)
-  if (empreinte === derniereSauvegarde) return
+const garder = async ($: EngineInterface, id: string, garde: Garde) => {
   await $.store.set(`fiche:${id}`, garde)
   if (aQuelqueChoseADire(garde.suivi)) await $.store.set(`retenue:${id}`, 1)
   else await $.store.delete(`retenue:${id}`)
+}
+
+const sauver = async ($: EngineInterface) => {
+  const id = await identifiant($)
+  if (id === undefined || !estRestauree) return
+  const garde: Garde = { suivi: await read($, suivi), agents: (await read($, agents)).slice(-40) }
+  const empreinte = JSON.stringify(garde)
+  if (empreinte === derniereSauvegarde) return
+  await garder($, id, garde)
   derniereSauvegarde = empreinte
 }
 
@@ -327,7 +344,7 @@ const restaurer = async ($: EngineInterface) => {
   const actuel = await read($, suivi)
   estRestauree = true
   if (actuel.demande !== null || actuel.liste !== undefined || actuel.attente !== undefined) return
-  const garde = (await $.store.get(`fiche:${id}`)) as { suivi?: Suivi; agents?: Agent[] } | undefined
+  const garde = (await $.store.get(`fiche:${id}`)) as Partial<Garde> | undefined
   if (garde?.suivi !== undefined) {
     const { suivi: ancien, agents: equipe = [] } = garde
     await update($, suivi, () => ancien)
@@ -348,6 +365,17 @@ const restaurer = async ($: EngineInterface) => {
     declareLe: maintenant,
     ...(attente !== undefined && { attente: { texte: attente, depuis: maintenant, origine: 'declaree' as const } }),
   }))
+}
+
+/** Retirée dans la page : son ancien plan s'oublie ici aussi, sinon il reviendrait avec elle. */
+const oublierLeRetire = async ($: EngineInterface) => {
+  const id = await identifiant($)
+  const le = id === undefined ? undefined : (await lesRetirees($))[id]
+  if (le === undefined || le <= retraitVu) return
+  retraitVu = le
+  await update($, suivi, etat => suiviDepuis(etat, le))
+  // Le veilleur a vidé ce que le PC en gardait : ce qui est venu depuis s'y range de nouveau.
+  derniereSauvegarde = ''
 }
 
 const domaineDuCloud = async ($: EngineInterface) =>
@@ -371,8 +399,10 @@ let prochainEssai = -Infinity
 let derniereIdentite = -Infinity
 
 let estMoiCachee = false
+let estMoiRetiree = false
 
 const CACHEE = 'conversation cachée : rien n’est écrit'
+const RETIREE = 'retirée du suivi dans la page, elle y revient dès qu’elle reprend le travail'
 const MUETTE = 'rien n’est écrit : l’application ne répond pas'
 
 /**
@@ -405,7 +435,9 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
     moi?.groupe?.id ?? null,
     un.estCloud && tour.estActif ? Math.floor(maintenant / MINUTE) : 0,
   ])
-  const doitSeRelire = !un.estCloud && (moi?.groupe == null || estMoiCachee) && maintenant - derniereIdentite >= MINUTE
+  // Retirée pendant une question, elle se remet au travail sans que rien ne bouge ici : seule l'application le dit.
+  const delai = estMoiRetiree && tour.estActif ? 0 : MINUTE
+  const doitSeRelire = !un.estCloud && (moi?.groupe == null || estMoiCachee || estMoiRetiree) && maintenant - derniereIdentite >= delai
   if (brut === dernierBrut && !doitSeRelire) return dernierDetail
   // Lu avant de juger : ce qui change ensuite annule l'envoi.
   const gardees = await empreinteDesGardees($)
@@ -429,12 +461,14 @@ const ecrireMaFiche = async ($: EngineInterface): Promise<string> => {
       return (dernierDetail = lues === undefined ? MUETTE : refusDesCachees(lues.inconnus))
     }
     estMoiCachee = await estInterdite($, soi, lues.cachees)
+    // Un tour qui commence la ramène, même si l'application ne l'a pas encore vu.
+    estMoiRetiree = estRetiree(soi, { [soi.id]: retraitVu }) && (tour.debutTour ?? -Infinity) <= retraitVu
     estNue = soi.groupe === null
   }
-  if (estMoiCachee) {
+  if (estMoiCachee || estMoiRetiree) {
     dernierBrut = brut
     dernierEnvoi = ''
-    return (dernierDetail = CACHEE)
+    return (dernierDetail = estMoiCachee ? CACHEE : RETIREE)
   }
   const { agentType } = (await $.session.info().catch(() => ({}))) as { agentType?: string }
   const identite = un.estCloud ? await identiteDuCloud($) : {}
@@ -516,7 +550,7 @@ let aVerifier: string[] = []
  * Compare avec ce que la base tient vraiment, toutes les dix minutes : une
  * fiche sans marque en retrouve une, et se fait juger comme les autres.
  */
-const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Set<string>, maintenant: number) => {
+const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Set<string>, retirees: Retirees, maintenant: number) => {
   if (maintenant - inventaireLe < GROUPES_MS) return false
   const tenues = await lister($, adresse, 'sessions')
   // Sans réponse, nouvel essai dans une minute : pas à chaque passage.
@@ -526,7 +560,7 @@ const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Se
     if (id.startsWith('local_') && !ecrites.has(id)) {
       await $.store.set(`ecrite:${id}`, 'pleine')
       ecrites.add(id)
-    } else if (id.startsWith('cloud_') && maintenant - modifie > CLOUD_MS) {
+    } else if (id.startsWith('cloud_') && (maintenant - modifie > CLOUD_MS || modifie <= (retirees[id] ?? -Infinity))) {
       await effacer($, adresse, `sessions/${id}`)
     }
   }
@@ -538,13 +572,13 @@ const faireLInventaire = async ($: EngineInterface, adresse: string, ecrites: Se
 const faireLeMenage = async (
   $: EngineInterface,
   adresse: string,
-  de: { toutes: readonly Conversation[]; cachees: Cachees; estSur: boolean; cles: readonly string[]; maintenant: number },
+  de: { toutes: readonly Conversation[]; cachees: Cachees; retirees: Retirees; estSur: boolean; cles: readonly string[]; maintenant: number },
 ) => {
-  const { toutes, cachees, estSur, cles, maintenant } = de
+  const { toutes, cachees, retirees, estSur, cles, maintenant } = de
   const presentes = new Map(toutes.map(une => [une.id, une]))
   const absentes = (ids: Iterable<string>) => [...ids].filter(id => !presentes.has(id) && !aVerifier.includes(id))
   const ecrites = new Set(cles.flatMap(cle => /^ecrite:(local_.+)$/.exec(cle)?.[1] ?? []))
-  if (await faireLInventaire($, adresse, ecrites, maintenant)) aVerifier.unshift(...absentes(ecrites))
+  if (await faireLInventaire($, adresse, ecrites, retirees, maintenant)) aVerifier.unshift(...absentes(ecrites))
   const dernier = await $.store.get('veille:menage')
   if (typeof dernier !== 'number' || maintenant - dernier >= MENAGE_MS) {
     await $.store.set('veille:menage', maintenant)
@@ -560,7 +594,7 @@ const faireLeMenage = async (
   const estSansGroupe = (id: string) => (presentes.get(id) ?? relues.find(une => une.id === id))?.groupe === null
   // La marque ne se lit que là où elle compte : une fiche nue peut rester sans groupe, une pleine non.
   for (const id of ecrites) marques.set(id, estSansGroupe(id) ? await $.store.get(`ecrite:${id}`) : 'pleine')
-  const ecartees = estSur ? fichesAEffacer([...toutes, ...relues], cachees, marques) : [...ecrites]
+  const ecartees = estSur ? fichesAEffacer([...toutes, ...relues], cachees, marques, retirees) : [...ecrites]
   const restees = new Set<string>()
   for (const id of ecartees) {
     if ((await effacer($, adresse, `sessions/${id}`)).estEcrit) await $.store.delete(`ecrite:${id}`)
@@ -660,10 +694,11 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
   if (soi.creee !== undefined) creations[soi.id] ??= soi.creee
   const ouvre = (await lanceur($)) !== undefined
   const reglage = await reglageDuNuage($)
+  const retirees = await lesRetirees($)
   const duNuage =
     nuage === undefined || nuage.luLe === 0 || reglage === 'non'
       ? undefined
-      : { luLe: nuage.luLe, ...lignesDuNuage(nuage, journal, { avecTitres: reglage === 'titres', maintenant }) }
+      : { luLe: nuage.luLe, ...lignesDuNuage(nuage, journal, { avecTitres: reglage === 'titres', retirees, maintenant }) }
   const cles = await $.store.keys()
   const retenues = new Set(cles.filter(cle => cle.startsWith('retenue:')).map(cle => cle.slice('retenue:'.length)))
   const composer = () =>
@@ -671,6 +706,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       groupes,
       cachees,
       retenues,
+      retirees,
       creations,
       maintenant,
       ouvre,
@@ -708,7 +744,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       await $.store.set('veille:souci', detail)
     }
   }
-  await faireLeMenage($, adresse, { toutes, cachees, estSur, cles, maintenant })
+  await faireLeMenage($, adresse, { toutes, cachees, retirees, estSur, cles, maintenant })
 
   return souci
 }
@@ -748,23 +784,13 @@ const guetterLeNuage = async ($: EngineInterface) => {
   await garderLeNuage($, suivreLeNuage(nuage, lue, { journal, avecTitres: reglage === 'titres', maintenant }), maintenant)
 }
 
-let prochainGuet = -Infinity
-
 /**
  * « Ouvrir la conversation », dans la page : l'application refuse ce lien à une
  * page, pas au PC. La page le demande donc par la base, et le veilleur l'ouvre.
  */
-const guetterLesClics = async ($: EngineInterface) => {
-  if (!estVeilleur || (await $.clock.now()) < prochainGuet) return
-  const adresse = await adresseDeLaPage($)
+const ouvrir = async ($: EngineInterface, clic: Clic, maintenant: number) => {
   const programme = await lanceur($)
-  if (adresse === undefined || programme === undefined) return
-  const lu = await lire($, adresse, 'app/ouvrir')
-  // Relevée après la lecture, qui a pu traîner.
-  const maintenant = await $.clock.now()
-  const { clic, ...ouverture } = lireOuverture(lu ?? {})
-  prochainGuet = maintenant + (lu === undefined ? SOUFFLE_MS : sertEncore(ouverture, maintenant) ? 0 : GUET_MS)
-  if (clic === undefined || !estOuvrable(clic, avant, maintenant)) return
+  if (programme === undefined || !estOuvrable(clic, avant, maintenant)) return
   const lien = await lienDe(clic.id, journal)
   if (lien === undefined) return
   // Réservé dans la mémoire du PC : ni la lecture suivante, ni une autre session, ni un rechargement ne le rejouent.
@@ -780,9 +806,46 @@ const guetterLesClics = async ($: EngineInterface) => {
   })().catch(() => undefined)
 }
 
+/**
+ * « Retirer du suivi », dans la page : la ligne, la fiche et ce que le PC en
+ * gardait s'en vont. La conversation n'est pas touchée ; elle revient seule,
+ * si elle reprend le travail.
+ */
+const retirer = async ($: EngineInterface, demandes: readonly Retrait[], maintenant: number) => {
+  const { retirees, nouvelles } = noterLesRetraits(await lesRetirees($), demandes, maintenant)
+  if (nouvelles.length === 0) return
+  for (const id of nouvelles) {
+    const le = retirees[id] ?? -Infinity
+    const garde = (await $.store.get(`fiche:${id}`)) as Partial<Garde> | undefined
+    if (garde?.suivi !== undefined) await garder($, id, { suivi: suiviDepuis(garde.suivi, le), agents: agentsDepuis(garde.agents ?? [], le) })
+  }
+  // Notée après : arrêté en chemin, le PC reprend la demande entière.
+  await $.store.set('retirees', retirees)
+  // La fiche d'une session cloud part à l'inventaire : il n'attend pas son tour.
+  if (nouvelles.some(id => id.startsWith('cloud_'))) inventaireLe = -Infinity
+  await veiller($, true)
+}
+
+let prochainGuet = -Infinity
+
+/** Ce que la page demande au PC, par le seul document qu'elle écrit. */
+const guetterLaPage = async ($: EngineInterface) => {
+  if (!estVeilleur || (await $.clock.now()) < prochainGuet) return
+  const adresse = await adresseDeLaPage($)
+  if (adresse === undefined) return
+  const lu = await lire($, adresse, 'app/ouvrir')
+  // Relevée après la lecture, qui a pu traîner.
+  const maintenant = await $.clock.now()
+  const { clic, retraits, ...ouverture } = lireOuverture(lu ?? {})
+  prochainGuet = maintenant + (lu === undefined ? SOUFFLE_MS : sertEncore(ouverture, maintenant) ? 0 : GUET_MS)
+  if (clic !== undefined) await ouvrir($, clic, maintenant)
+  await retirer($, retraits, maintenant)
+}
+
 /** Relève ce qui a bougé et l'écrit : au battement, et aux bornes de chaque tour, où une session cloud est sûre d'être éveillée. */
 const mettreAJour = async ($: EngineInterface) => {
   await restaurer($)
+  await oublierLeRetire($)
   await releverLesAgents($)
   await sauver($)
 
@@ -892,6 +955,7 @@ const reglerLesCachees = async ($: EngineInterface, ordre: string): Promise<stri
   if (soi !== undefined && lues !== undefined && (await estInterdite($, soi, lues.cachees))) {
     return 'Toujours cachée : le réglage `caches` du plugin la nomme, elle, son groupe, ou la conversation qui l’a lancée.'
   }
+  if (soi !== undefined && estRetiree(soi, await lesRetirees($))) return `Rien ne la cache, mais elle est ${RETIREE}.`
 
   return `Cette conversation s’affiche de nouveau dans la page${suite.groupes.length < gardees.groupes.length ? ', avec tout son groupe' : ''}.`
 }
@@ -967,7 +1031,7 @@ export const register: Register = (on, options) => {
     $.clock.every(CLIC_MS, () => {
       if (estAuGuet) return
       estAuGuet = true
-      void guetterLesClics($)
+      void guetterLaPage($)
         .catch(() => undefined)
         .finally(() => {
           estAuGuet = false

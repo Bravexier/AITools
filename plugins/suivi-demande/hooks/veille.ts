@@ -1,16 +1,17 @@
-import type { Bail, Cachees, Conversation, EtatApp, EtatApplication, Gardees, Groupe, JaugeSemaine, Ligne } from '../types'
+import type { Bail, Cachees, Conversation, EtatApp, EtatApplication, Gardees, Groupe, JaugeSemaine, Ligne, Retirees } from '../types'
 
 import { couper, texte } from './outils'
+import { estRetiree } from './retrait'
 
 /** Le bail du veilleur dure 30 s ; celui qui le tient le prolonge à chaque passage. */
 export const BAIL_MS = 30_000
 /**
- * Monte quand le veilleur écrit dans la page ce qu'une version plus ancienne
- * ignore : une session à jour prend alors la place sans attendre que l'autre
- * finisse. Un retour en arrière du plugin doit la monter lui aussi, sinon les
- * sessions restées sur la version retirée la reprennent sans cesse.
+ * Monte quand le veilleur écrit dans la page, ou y lit, ce qu'une version plus
+ * ancienne ignore : une session à jour prend alors la place sans attendre que
+ * l'autre finisse. Un retour en arrière du plugin doit la monter lui aussi,
+ * sinon les sessions restées sur la version retirée la reprennent sans cesse.
  */
-export const VERSION_BAIL = 1
+export const VERSION_BAIL = 2
 const ETATS_APP: readonly EtatApp[] = ['needs_input', 'failed', 'working', 'unread', 'idle']
 
 /** Le bail à écrire si cette session peut être le veilleur ; rien si une autre, au moins aussi récente, le tient encore. */
@@ -149,6 +150,8 @@ export const composerEtat = (
     cachees: Cachees
     /** Conversations qui ont gardé une fiche à montrer (question, plan inachevé…), même au repos. */
     retenues: ReadonlySet<string>
+    /** Celles que la page a retirées, et quand : comptées au repos tant que rien ne s'y passe. */
+    retirees?: Retirees
     /** Dates de création connues, par identifiant. */
     creations?: Readonly<Record<string, number>>
     avant?: EtatApplication
@@ -162,23 +165,26 @@ export const composerEtat = (
   },
 ): EtatApplication => {
   let auRepos = 0
+  const { retirees = {} } = de
   const interdites = lesInterdites(liste, de.cachees)
   const lignes = (de.enDoute === true ? [] : liste).flatMap((une): Ligne[] => {
     // Un groupe pas encore connu compte comme caché : on ne sait pas ce qu'on montrerait.
     if (une.archivee || une.groupe === undefined || interdites.has(une.id)) return []
     const ancienne = de.avant?.sessions.find(autre => autre.id === une.id)
     const etat = une.etat ?? ancienne?.etat ?? 'idle'
-    if (etat === 'idle' && !de.retenues.has(une.id)) {
+    if ((etat === 'idle' && !de.retenues.has(une.id)) || estRetiree({ ...une, etat }, retirees)) {
       auRepos += 1
       return []
     }
     const creee = une.creee ?? de.creations?.[une.id] ?? ancienne?.creee
+    // Revenue dans l'état où elle était : la date d'avant le retrait la laisserait cachée dans la page.
+    const tenue = ancienne?.etat === etat && ancienne.depuis > (retirees[une.id] ?? -Infinity) ? ancienne.depuis : undefined
 
     return [
       {
         id: une.id,
         etat,
-        depuis: ancienne?.etat === etat ? ancienne.depuis : (une.activite || de.maintenant),
+        depuis: tenue ?? (une.activite || de.maintenant),
         vivante: une.vivante,
         ...(creee !== undefined && { creee }),
         // Sans groupe, ni titre ni parent : la conversation finira peut-être dans un groupe caché.
@@ -213,13 +219,15 @@ const ceQuiSeVoit = (un: EtatApplication) =>
 export const memeEtat = (a: EtatApplication | undefined, b: EtatApplication) => a !== undefined && ceQuiSeVoit(a) === ceQuiSeVoit(b)
 
 /**
- * Les fiches écrites qui doivent partir : conversation cachée, archivée, ou
- * sortie de son groupe alors que sa fiche n'est pas « nue » (sans titre, plan
- * ni équipe). Une absente de la liste est à confirmer, jamais effacée ici.
+ * Les fiches écrites qui doivent partir : conversation cachée, archivée,
+ * retirée dans la page, ou sortie de son groupe alors que sa fiche n'est pas
+ * « nue » (sans titre, plan ni équipe). Une absente de la liste est à
+ * confirmer, jamais effacée ici.
  */
-export const fichesAEffacer = (liste: readonly Conversation[], cachees: Cachees, ecrites: ReadonlyMap<string, unknown>): string[] => {
+export const fichesAEffacer = (liste: readonly Conversation[], cachees: Cachees, ecrites: ReadonlyMap<string, unknown>, retirees: Retirees = {}): string[] => {
   const interdites = lesInterdites(liste, cachees)
-  const finies = new Set(liste.filter(une => une.archivee || (une.groupe === null && ecrites.get(une.id) !== 'nue')).map(une => une.id))
+  const estFinie = (une: Conversation) => une.archivee || estRetiree(une, retirees) || (une.groupe === null && ecrites.get(une.id) !== 'nue')
+  const finies = new Set(liste.filter(estFinie).map(une => une.id))
 
   return [...ecrites.keys()].filter(id => id.startsWith('local_') && (interdites.has(id) || finies.has(id)))
 }
