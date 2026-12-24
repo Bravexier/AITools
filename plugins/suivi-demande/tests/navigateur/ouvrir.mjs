@@ -1,6 +1,8 @@
 // « Ouvrir la conversation », le double clic, « Retirer du suivi » et « Tout retirer », dans un vrai navigateur, selon sa fenêtre : node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
 // Il faut Node 22, Edge ou Chrome (ou son chemin dans NAVIGATEUR). Quelques secondes, sans réseau.
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { lancer, PROGRAMME } from './navigateur.mjs'
 
@@ -34,7 +36,8 @@ const aidesDe = (sessions, plus, ouvrir, fiches) => `{
     volet() { const b = document.querySelector('#detail .ouvrir'), n = [...document.querySelectorAll('#detail .sortie .note, #detail .demande .note')].filter(x => !x.previousElementSibling?.matches('.retirer')); return { bouton: b.textContent, lien: b.getAttribute('href'), note: n.map(x => x.textContent).join(' '), liens: n.flatMap(x => [...x.querySelectorAll('a')]).map(a => a.href) }; } };
 }`
 
-const essai = (titre, { aPart, sessions = SESSIONS, fiches = { [id(1)]: EQUIPE }, app = {}, ouvrir = null, attendues = sessions.length, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
+const CONDITIONS = { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }
+const essai = (titre, { aPart, sessions = SESSIONS, fiches = { [id(1)]: EQUIPE }, app = {}, ouvrir = null, attendues = sessions.length, ...taille }, corps) => test(titre, CONDITIONS, async () => {
   const navigateur = await lancer({ aPart })
   try {
     const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app, ouvrir, fiches), demande: '', vue: '#carte', ...taille })
@@ -42,6 +45,13 @@ const essai = (titre, { aPart, sessions = SESSIONS, fiches = { [id(1)]: EQUIPE }
     await corps(p, () => p.faire(() => aide.volet()))
     assert.deepEqual(p.erreurs, [], 'une erreur a échappé à la page')
   } finally { await navigateur.fermer() }
+})
+
+// Le dossier qui restait n'existe que les premières secondes, et porte le numéro du navigateur : c'est pendant ce temps-là qu'un essai ferme.
+test('le navigateur des essais ne laisse rien dans le dossier temporaire', CONDITIONS, async () => {
+  const navigateur = await lancer(), restes = () => readdirSync(tmpdir()).filter(n => n.startsWith(`scoped_dir${navigateur.numero}_`))
+  for (const fin = Date.now() + 2000; Date.now() < fin && !restes().length;) await new Promise(ok => setTimeout(ok, 50))
+  await navigateur.fermer(); assert.deepEqual(restes(), [])
 })
 
 essai('fenêtre à part : un clic demande la conversation au PC, qui l’ouvre dans l’application', { aPart: true }, async (p, volet) => {
