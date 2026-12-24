@@ -81,7 +81,7 @@ const ficheAgent = (a, t, entiere) => `<li class="agent e-${a.etat}">${tete(a.et
 
 /* ---------- État de la page ---------- */
 let TACHES = [];
-const page = { vue:null, choisie:null, etat:'', domaine:'', parLePc:false, demander:async () => { throw new Error('Pas de base'); } };
+const page = { vue:null, choisie:null, etat:'', domaine:'', parLePc:false, demander:async () => { throw new Error('Pas de base'); }, retirer:async () => {} };
 const vues = {};
 const visibles = () => TACHES.filter(t => (!page.etat || t.etat === page.etat) && (!page.domaine || t.domaine === page.domaine));
 
@@ -173,6 +173,19 @@ function ouvrir(t, sobre) {
     cloud: `${lien(href, 'Ouvrir Claude Code')}<p class="note">${t.aTitre ? `Choisis ensuite ${nom} dans la liste` : 'Cette session est dans la liste'}.${t.aFiche ? '' : ' Une fois ouverte dans l’application du PC, elle s’ouvrira aussi d’ici.'}</p>`,
   }[genre];
 }
+let nonRetiree = null;   // la tâche dont le dernier retrait n'a pas pu s'enregistrer
+function retirer(id) {
+  const t = TACHES.find(x => x.id === id);
+  if (!t?.retrait) return;
+  nonRetiree = null; tuile = id;   // elle n'est plus là : le second clic d'un double clic ne doit rien atteindre d'autre
+  page.retirer(t.retrait).catch(() => {
+    nonRetiree = id;
+    if (page.choisie && page.choisie !== id) return;   // le volet d'une autre tâche ne change pas sous les yeux
+    choisir(id); $('#detail .retirer + .note')?.scrollIntoView({ block:'nearest' });
+  });
+}
+const boutonRetirer = t => `<button class="retirer">Retirer du suivi</button><p class="note">${nonRetiree === t.id ? 'Elle n’a pas pu être retirée. Réessaie dans un instant.'
+  : `La conversation n’est pas touchée. Elle revient ici${t.nuage ? '' : ', sans son ancien plan,'} si elle reprend le travail.`}</p>`;
 /** Copie sur-le-champ, avant qu'un lien ne change l'écran ; `false` si le navigateur refuse. */
 function copier(texte) {
   const avant = document.activeElement, c = el('<textarea readonly aria-hidden="true" tabindex="-1" style="position:fixed;top:0;opacity:0"></textarea>');
@@ -199,19 +212,20 @@ function detailHtml(t) {
     ${t.sansGroupe ? '' : !t.aFiche ? `<p class="note">${!t.nuage ? 'Plan et équipe non reçus : cette conversation tourne encore avec l’ancienne version du suivi.'
       : `Le PC ne connaît que l’état des sessions cloud : le plan et l’équipe restent dans la session.${t.aTitre ? '' : ' Pour voir les titres, tape <b>/suivi cloud titres</b> dans une conversation du PC.'}`}</p>` : `<h3>${n ? `Plan, ${pluriel(faites(t), 'étape faite', 'étapes faites')} sur ${n}` : 'Plan'}</h3>${ligneHtml(t)}
     <h3>Équipe</h3>${t.agents.length ? `<ul class="equipe">${t.agents.map(a => ficheAgent(a, t, true)).join('')}</ul>${t.anciens ? `<p class="note">Et ${pluriel(t.anciens, 'autre, fini', 'autres, finis')} plus tôt.</p>` : ''}` : `<p class="chiffres">${esc(nomChef(t))} ${t.etat === 'fini' ? 'a travaillé' : 'travaille'} seul.</p>`}`}
-    ${dit ? '' : `<div class="sortie">${ouvrir(t, true)}</div>`}`;
+    ${dit && !t.retrait ? '' : `<div class="sortie">${dit ? '' : ouvrir(t, true)}${t.retrait ? boutonRetirer(t) : ''}</div>`}`;
 }
 /** Redessine le volet ouvert si ses nouvelles ont changé, sans perdre ni la position ni le focus. */
 function dessinerDetail() {
   const d = $('#detail'), t = TACHES.find(x => x.id === page.choisie);
   if (!t) return choisir(null);
-  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', '.ouvrir', '.chercher', '.adresse'].find(s => document.activeElement.matches(s));
+  const haut = d.scrollTop, focus = d.contains(document.activeElement) && ['.fermer', '.ouvrir', '.chercher', '.adresse', '.retirer'].find(s => document.activeElement.matches(s));
   d.className = 'e-' + t.etat;
   if (!ecrire(d, detailHtml(t))) return;
-  const lien = $('.ouvrir', d), cherche = $('.chercher', d), adresse = $('.adresse', d);
+  const lien = $('.ouvrir', d), cherche = $('.chercher', d), adresse = $('.adresse', d), retrait = $('.retirer', d);
   $('.fermer', d).onclick = () => choisir(null);
   if (adresse) adresse.onclick = () => copierAdresse(ouvertureIci(t).adresse, adresse);
   if (lien?.matches('button')) lien.onclick = () => demander(t);
+  if (retrait) retrait.onclick = () => retirer(t.id);
   if (cherche) cherche.onclick = () => { $('.copie', d).textContent = (cherche === lien ? '' : '. ') + (copier(t.titre) ? 'Titre copié : colle-le dans la recherche.' : 'Le titre n’a pas pu être copié : tape-le dans la recherche.'); };
   if ($('.metro', d)) tracerLigne($('.metro', d));
   d.scrollTop = haut; if (focus) $(focus, d)?.focus({ preventScroll:true });

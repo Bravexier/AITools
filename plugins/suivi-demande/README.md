@@ -3,7 +3,7 @@
 Montre dans **une seule page** toutes les conversations Claude Code en cours, sessions cloud comprises, et leurs équipes d'agents : qui travaille, ce qui vous attend, ce qui est à lire. La page se remplit seule, sans jeton ni rappel aux sessions.
 
 - **Carte** : vous au centre, chaque conversation autour, son équipe au bout. Les groupes suivent la barre latérale ; rien ne change de place quand un état change.
-- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, et un bouton pour rejoindre la conversation. Un double clic sur un robot l'ouvre directement, où qu'il soit : sur sa tuile, dans une équipe, dans le détail ou en 3D.
+- **Détail** : un clic ouvre le plan de la tâche, dessiné comme une ligne de métro (fait, maintenant, à venir, heure de fin estimée), son équipe, un bouton pour rejoindre la conversation et un autre pour [la retirer du suivi](#retirer-une-conversation-du-suivi). Un double clic sur un robot l'ouvre directement, où qu'il soit : sur sa tuile, dans une équipe, dans le détail ou en 3D.
 - **Vue 3D** : les mêmes tâches en estrades, dans l'un des six décors du menu « Décor » (Toit de nuit, Îles brisées, Temple englouti, Station en orbite, Table de jeu, Clairière lumineuse). Chaque appareil retient le sien. Elle ne se charge qu'au premier clic, et dessine moitié moins d'images quand on n'y touche pas : elle peut rester ouverte.
 - **Fenêtre à part** : l'application de bureau installe la page comme un programme, avec son icône et ses raccourcis. La fenêtre se rouvre là où elle a été laissée.
 
@@ -66,7 +66,16 @@ Vers la page, que vous seul pouvez ouvrir :
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
 
-Une seule chose fait le chemin inverse : demander une conversation, par « Ouvrir la conversation » ou par un double clic sur un de ses robots. La page écrit alors dans `app/ouvrir` l'identifiant de la conversation, et l'ordinateur l'ouvre dans l'application. Il n'ouvre qu'une conversation que la page montre, une fois par clic, et jamais sur un clic de plus de quinze secondes.
+Deux choses font le chemin inverse, par `app/ouvrir`, le seul document que la page écrive :
+
+- demander une conversation, par « Ouvrir la conversation » ou par un double clic sur un de ses robots. La page donne l'identifiant de la conversation, et l'ordinateur l'ouvre dans l'application. Il n'ouvre qu'une conversation que la page montre, une fois par clic, et jamais sur un clic de plus de quinze secondes ;
+- la retirer du suivi : son identifiant et l'heure. L'ordinateur n'en efface que ce qui touche au suivi.
+
+## Retirer une conversation du suivi
+
+« Retirer du suivi », en bas du détail, enlève la conversation de la page et efface ses données : sa ligne, sa fiche, et le plan et l'équipe que l'ordinateur en gardait. La conversation elle-même n'est pas touchée. Seules celles qui travaillent n'ont pas ce bouton.
+
+Elle revient d'elle-même si elle reprend le travail, sans son ancien plan ni son ancienne équipe. Quand l'ordinateur est éteint, la page la cache tout de suite, et il l'efface à son retour.
 
 | Commande | Effet |
 | --- | --- |
@@ -86,7 +95,8 @@ Une seule chose fait le chemin inverse : demander une conversation, par « Ouvri
 - **Plan, équipe, question** : chaque session écrit sa fiche, `sessions/<id>`, quand elle change. Le plan vient de la liste d'étapes de l'application ; la question, de la dernière phrase d'une réponse, d'une ligne `BLOCKED :` ou `NEEDS_CONTEXT :`, ou d'une question à choix.
 - **Demande longue** : l'outil `mcp__suivi-demande__suivre` ajoute ce que la liste ne dit pas : durées estimées, étapes menées en parallèle, obstacle, reprise programmée. Une consigne ajoutée au prompt le rappelle à la session ; ses agents ne l'ont pas.
 - **Ouvrir une conversation** : la session élue lit `app/ouvrir` toutes les secondes pendant qu'on se sert de la page dans l'application ou dans une fenêtre à part, toutes les 5 s sinon, et suit elle-même le lien `claude://` de la conversation. Claude refuse ce lien à une page, où qu'elle soit ouverte, pas à l'ordinateur. Elle le confirme dans `app/etat` ; sans cette réponse au bout de quinze secondes, la page propose de chercher la conversation.
-- **Ménage** : la fiche d'une conversation archivée, supprimée ou cachée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
+- **Retirer une conversation** : la même session lit la demande dans `app/ouvrir`, au même rythme et sur tout système. Elle efface, puis retient l'heure du retrait : rien de ce qui date d'avant ne se montre plus. Les cent dernières demandes restent dans le document, pour les autres pages ouvertes et pour un ordinateur éteint.
+- **Ménage** : la fiche d'une conversation archivée, supprimée, cachée ou retirée est effacée. Toutes les dix minutes, la base est relue pour retrouver une fiche oubliée ; celle d'une session cloud muette part au bout de huit jours.
 
 Une demande déclarée porte pour chaque sous-tâche `id`, `vague`, `depend_de`, `minutes` et `avancement`. Le temps passé est mesuré par le plugin. La limite hebdomadaire au départ et maintenant vient du gardien du plugin `consommation`, ou de la session (`jauge_hebdo`).
 
@@ -168,6 +178,8 @@ La version 1 créait une page par conversation. La 2.0 n'en crée aucune, n'effa
 - La fenêtre à part s'installe depuis l'application, par son bouton ou par le menu de la page. Ses raccourcis visent cette page-là : pour une autre page, la désinstaller puis installer l'autre.
 - D'une session cloud, l'application dit seulement si elle travaille, attend ou se repose : un échec ne se distingue pas d'une fin. Sa durée compte à partir du moment où l'ordinateur l'a vue.
 - Une session cloud finie reste « à lire » jusqu'à ce que l'application de l'ordinateur l'affiche, un jour au plus : lue sur un téléphone ou dans un navigateur, elle ne le dit pas. Un travail commencé et fini entre deux lectures (une minute, ou tout le temps où l'ordinateur est éteint) passe inaperçu : la session reste comptée au repos.
+- Une session cloud ne lit pas la page : retirée du suivi, elle y revient avec son ancien plan si le suivi y est installé et qu'elle reprend le travail.
+- Une conversation retirée pendant que l'ordinateur ne donnait plus de nouvelles, alors qu'elle travaillait encore, revient sans son plan.
 - Entre deux tours, une session cloud dort : sa fiche n'est écrite que pendant un tour, et à ses bornes.
 - L'état de la CI est déclaré par la session, pas lu sur GitHub. Une PR fusionnée hors de la session n'est constatée que lorsque la session l'apprend.
 - Il faut le moteur de l'application de bureau (essayé avec la 2.1.354). Le `claude` de terminal 2.1.309 ne charge pas le plugin.
@@ -192,7 +204,7 @@ La vue 3D s'essaie dans un navigateur sans fenêtre, en deux minutes environ. Il
 node --test plugins/suivi-demande/tests/navigateur/vue3d.mjs
 ```
 
-« Ouvrir la conversation » et le double clic s'essaient de la même façon, dans une fenêtre sans onglets puis dans un onglet, en quelques secondes et sans réseau.
+« Ouvrir la conversation », le double clic et « Retirer du suivi » s'essaient de la même façon, dans une fenêtre sans onglets, dans un onglet et sur un écran de téléphone, en moins d'une minute et sans réseau.
 
 ```bash
 node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs

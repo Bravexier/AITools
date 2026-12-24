@@ -1,4 +1,4 @@
-// « Ouvrir la conversation » et le double clic, dans un vrai navigateur, selon sa fenêtre : node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
+// « Ouvrir la conversation », le double clic et « Retirer du suivi », dans un vrai navigateur, selon sa fenêtre : node --test plugins/suivi-demande/tests/navigateur/ouvrir.mjs
 // Il faut Node 22, Edge ou Chrome (ou son chemin dans NAVIGATEUR). Quelques secondes, sans réseau.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -14,23 +14,31 @@ const CLOUD = [['aaaaaa', 'working', { session: SESSION }], ['bbbbbb', 'needs_in
 /** « Sculpter » a une équipe : un agent au travail, un autre qui a fini. */
 const EQUIPE = { forme: 2, source: 'app', principal: { estActif: true, debutTour: Date.now() - 6e4 }, anciens: 0, majLe: Date.now(),
   agents: [{ id: 'a', type: 'tailleur', description: 'Dégrossir', statut: 'running', debut: Date.now() - 5e4 }, { id: 'b', type: 'ponceur', description: 'Poncer', statut: 'completed', debut: Date.now() - 5e4, fin: Date.now() - 4e4 }] }
-/** À poser avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` joue le PC. */
-const aidesDe = (sessions, plus) => `{
+/** À poser avant les scripts de la page : une base en mémoire, avec ces tâches. `ecrits` garde ce que la page demande, `repondre` et `changer` jouent le PC, `panne` fait refuser une écriture. */
+const aidesDe = (sessions, plus, ouvrir) => `{
   const etat = { forme: 2, vuLe: Date.now(), ouvre: true, groupes: ['Atelier', 'Jardin'], auRepos: 0, sessions: ${JSON.stringify(sessions)}, ...${JSON.stringify(plus)} };
-  let dire; const ecrits = [], noter = chemin => async champs => { ecrits.push({ chemin, ...champs }); };
-  const db = { doc: chemin => ({ update: noter(chemin), set: noter(chemin), onSnapshot(f) { dire = () => f({ exists: true, data: () => structuredClone(etat) }); setTimeout(dire); } }),
+  const docs = { 'app/etat': etat, 'app/ouvrir': ${JSON.stringify(ouvrir)} }, abonnes = {}, ecrits = [];
+  const dire = chemin => abonnes[chemin]?.({ exists: !!docs[chemin], data: () => structuredClone(docs[chemin]) });
+  const noter = (chemin, quoi) => async champs => {
+    await 0; if (aide.panne?.(quoi)) throw new Error('panne d’essai'); if (quoi === 'update' && !docs[chemin]) throw new Error('ce document n’existe pas');
+    docs[chemin] = structuredClone(quoi === 'update' ? { ...docs[chemin], ...champs } : champs); ecrits.push({ chemin, ...champs }); setTimeout(dire, 0, chemin);
+  };
+  // La page écoute \`app/ouvrir\` en dernier, et sa réponse traîne : rien de ce qui est retiré ne doit paraître avant elle.
+  const db = { doc: chemin => ({ update: noter(chemin, 'update'), set: noter(chemin, 'set'), onSnapshot(f) { abonnes[chemin] = f; setTimeout(dire, chemin === 'app/ouvrir' ? 300 : 0, chemin); } }),
     collection: () => ({ onSnapshot(f) { setTimeout(f, 0, { docs: [{ id: '${id(1)}', data: () => (${JSON.stringify(EQUIPE)}) }] }); } }) };
   window.claude = { use: async nom => nom === 'db' ? db : null };
-  window.aide = { ecrits, repondre(numero) { etat.ouverte = numero; dire(); },
+  const parues = new Set(); new MutationObserver(() => document.querySelectorAll('.noeud').forEach(n => parues.add(n.textContent))).observe(document, { childList: true, subtree: true });
+  window.aide = { ecrits, docs, parues, repondre(numero) { etat.ouverte = numero; dire('app/etat'); },
+    changer(id, plus) { Object.assign(etat.sessions.find(l => l.id === id), plus); dire('app/etat'); return new Promise(ok => setTimeout(ok, 200)); },
     async attendre(vrai) { for (let i = 0; i < 100 && !vrai(); i++) await new Promise(ok => setTimeout(ok, 50)); return vrai(); },
-    volet() { const b = document.querySelector('#detail .ouvrir'), n = [...document.querySelectorAll('#detail .sortie .note, #detail .demande .note')]; return { bouton: b.textContent, lien: b.getAttribute('href'), note: n.map(x => x.textContent).join(' '), liens: n.flatMap(x => [...x.querySelectorAll('a')]).map(a => a.href) }; } };
+    volet() { const b = document.querySelector('#detail .ouvrir'), n = [...document.querySelectorAll('#detail .sortie .note, #detail .demande .note')].filter(x => !x.previousElementSibling?.matches('.retirer')); return { bouton: b.textContent, lien: b.getAttribute('href'), note: n.map(x => x.textContent).join(' '), liens: n.flatMap(x => [...x.querySelectorAll('a')]).map(a => a.href) }; } };
 }`
 
-const essai = (titre, { aPart, sessions = SESSIONS, app = {}, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
+const essai = (titre, { aPart, sessions = SESSIONS, app = {}, ouvrir = null, attendues = sessions.length, ...taille }, corps) => test(titre, { skip: !PROGRAMME && 'ni Edge ni Chrome ici : donner son chemin dans NAVIGATEUR', timeout: 120_000 }, async () => {
   const navigateur = await lancer({ aPart })
   try {
-    const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app), demande: '', vue: '#carte', ...taille })
-    assert.ok(await p.faire(async n => { while (!window.aide) await new Promise(ok => setTimeout(ok, 50)); return aide.attendre(() => typeof TACHES !== 'undefined' && TACHES.length === n) }, sessions.length), 'les tâches ne se sont pas affichées')
+    const p = await navigateur.ouvrir({ aides: aidesDe(sessions, app, ouvrir), demande: '', vue: '#carte', ...taille })
+    assert.ok(await p.faire(async n => { while (!window.aide) await new Promise(ok => setTimeout(ok, 50)); return aide.attendre(() => typeof TACHES !== 'undefined' && TACHES.length === n) }, attendues), 'les tâches ne se sont pas affichées')
     await corps(p, () => p.faire(() => aide.volet()))
     assert.deepEqual(p.erreurs, [], 'une erreur a échappé à la page')
   } finally { await navigateur.fermer() }
@@ -81,7 +89,7 @@ essai('double clic sur une tuile : sa conversation s’ouvre, même si le volet 
 })
 
 essai('le second clic revient à la tuile du premier, où qu’il tombe, et ne demande sa conversation qu’une fois', { aPart: true, calme: true, largeur: 1440, hauteur: 900 }, async p => {
-  for (const [tuile, ailleurs] of [[['.ask', 'Peindre'], ['.noeud', 'Sculpter']], [['.noeud', 'Peindre'], ['#detail .fermer']], [['.noeud', 'Peindre'], ['#detail .note']]]) {
+  for (const [tuile, ailleurs] of [[['.ask', 'Peindre'], ['.noeud', 'Sculpter']], [['.noeud', 'Peindre'], ['#detail .fermer']], [['.noeud', 'Peindre'], ['#detail .note']], [['.noeud', 'Peindre'], ['#detail .retirer']]]) {
     await p.faire(() => { aide.ecrits.length = 0; demandee = null; choisir(null) })
     await cliquer(p, await milieu(p, ...tuile))
     const point = await milieu(p, ...ailleurs)
@@ -115,7 +123,8 @@ essai('double clic sur un agent : la conversation de sa tâche s’ouvre, depuis
   }
 })
 
-const AVEC_CLOUD = { sessions: [SESSIONS[0], ...CLOUD], app: { auRepos: 14, nuage: { luLe: Date.now(), auRepos: 33 } }, largeur: 1440, hauteur: 900 }
+// Lue « dans une heure » : sur un ordinateur chargé, ces essais peuvent attendre leur tour plus de trois minutes.
+const AVEC_CLOUD = { sessions: [SESSIONS[0], ...CLOUD], app: { auRepos: 14, nuage: { luLe: Date.now() + 36e5, auRepos: 33 } }, largeur: 1440, hauteur: 900 }
 essai('session cloud : un double clic l’ouvre si le PC la connaît, sinon le volet mène à la liste', { aPart: true, ...AVEC_CLOUD }, async (p, volet) => {
   assert.equal(await p.faire(() => document.querySelector('#fraicheur').textContent), 'À jour, 14 conversations au repos, 33 dans le cloud')
   const connue = await milieu(p, '.noeud', 'Au travail')
@@ -164,4 +173,106 @@ essai('onglet ordinaire : un double clic n’ouvre que le détail, même si le s
   await p.faire(() => Object.assign(document.querySelector('#detail .ouvrir'), { href: '#suivi', target: '' }))   // suivi, il resterait dans l'essai
   await cliquer(p, await milieu(p, '#detail .ouvrir'), 2)
   assert.deepEqual([await p.faire(() => [location.hash, aide.ecrits]), (await volet()).bouton], [['#carte', []], 'Ouvrir Claude Code'])
+})
+
+/* ----- « Retirer du suivi » ----- */
+const titres = p => p.faire(() => TACHES.map(t => t.titre))
+const retraits = p => p.faire(() => aide.docs['app/ouvrir']?.retraits?.map(r => r.id) ?? [])
+const choisir = (p, n) => p.faire(id => { choisir(id); return !!document.querySelector('#detail .retirer') }, id(n))
+const BUREAU = { aPart: true, largeur: 1440, hauteur: 900 }, SANS_PEINDRE = ['Planter', 'Arroser', 'Semer', 'Sculpter']
+
+essai('retirer du suivi : un clic, sa tuile et le volet s’en vont, et le PC reçoit la demande', BUREAU, async p => {
+  await cliquer(p, await milieu(p, '.noeud', 'Peindre'))
+  assert.match(await p.faire(() => document.querySelector('#detail .retirer + .note').textContent), /^La conversation n’est pas touchée\./)
+  const avant = Date.now(); await cliquer(p, await milieu(p, '#detail .retirer'))
+  const reste = () => p.faire(() => [document.querySelector('#detail').hidden, page.choisie, [...document.querySelectorAll('.noeud, .ask')].filter(n => n.textContent.includes('Peindre')).length])
+  assert.deepEqual([(await titres(p)).sort(), await reste()], [SANS_PEINDRE.toSorted(), [true, null, 0]], 'sans attendre le PC')
+  const [demande] = await p.faire(async () => { await aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length); return aide.docs['app/ouvrir'].retraits })
+  assert.equal(demande.id, id(0)); assert.ok(demande.le >= avant && demande.le <= Date.now() + 1000)
+  assert.deepEqual(await demandees(p), [], 'rien ne s’ouvre')
+  // Le PC la donne encore, puis elle reprend le travail.
+  await p.faire(id => aide.changer(id, { titre: 'Peindre encore' }), id(0)); assert.equal((await titres(p)).length, 4)
+  await p.faire(id => aide.changer(id, { etat: 'working', depuis: Date.now() + 1000 }), id(0)); assert.ok((await titres(p)).includes('Peindre encore'))
+})
+
+essai('retirée depuis une autre page, ou avant de rouvrir celle-ci : elle ne paraît pas un instant', { ...BUREAU, attendues: 4, ouvrir: { retraits: [{ id: id(0), le: Date.now() }] } }, async p => {
+  assert.deepEqual([(await titres(p)).includes('Peindre'), await p.faire(() => [...aide.parues].filter(x => x.includes('Peindre')).length)], [false, 0])
+  assert.ok(await p.faire(() => aide.parues.size > 3), 'aucune tuile vue : cet essai ne prouve plus rien')
+})
+
+essai('le retrait n’est pas enregistré : la tuile revient, le volet le dit, et un second essai passe', { ...BUREAU, calme: true }, async p => {
+  const message = () => p.faire(() => document.querySelector('#detail .retirer + .note')?.textContent.split(' ').slice(0, 5).join(' '))
+  await choisir(p, 0); await p.faire(() => { aide.panne = () => true })
+  await cliquer(p, await milieu(p, '#detail .retirer'))
+  assert.ok(await p.faire(() => aide.attendre(() => page.choisie)), 'le volet ne s’est pas rouvert')
+  assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie), await message()], [5, id(0), 'Elle n’a pas pu être'])
+  // Un autre volet ouvert entre-temps ne change pas sous les yeux.
+  await cliquer(p, await milieu(p, '#detail .retirer')); await p.faire(id => choisir(id), id(2))
+  assert.ok(await p.faire(() => aide.attendre(() => TACHES.length === 5))); assert.equal(await p.faire(() => page.choisie), id(2))
+  await choisir(p, 0); await p.faire(() => { aide.panne = null })
+  await cliquer(p, await milieu(p, '#detail .retirer'))
+  assert.ok(await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length))); assert.equal((await titres(p)).length, 4)
+  await p.faire(id => aide.changer(id, { depuis: Date.now() + 1000 }), id(0)); await choisir(p, 0)
+  assert.equal(await message(), 'La conversation n’est pas touchée.', 'l’ancien message est resté')
+})
+
+essai('le message d’un retrait manqué se voit, même au bout d’un long volet', { aPart: true, calme: true, largeur: 1440, hauteur: 300 }, async p => {
+  await choisir(p, 0); await p.faire(() => { aide.panne = () => true; document.querySelector('#detail .retirer').click() })
+  assert.ok(await p.faire(() => aide.attendre(() => page.choisie)))
+  assert.ok(await p.faire(() => document.querySelector('#detail').scrollTop > 0 && document.querySelector('#detail .retirer + .note').getBoundingClientRect().bottom <= innerHeight))
+})
+
+essai('les retraits d’une autre page, ou d’avant, ne se perdent pas', { ...BUREAU, ouvrir: { vue: 1, retraits: [{ id: 'nuage_0a1b2c', le: 5 }] } }, async p => {
+  await choisir(p, 0); await p.faire(() => document.querySelector('#detail .retirer').click())
+  await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir'].retraits.length === 2)); assert.deepEqual(await retraits(p), [id(0), 'nuage_0a1b2c'])
+  assert.ok(await p.faire(() => aide.docs['app/ouvrir'].vue) > 0, 'le signe de vie de la page a disparu')
+  // La mise à jour échoue, le document entier est réécrit : les demandes que le PC n'a pas encore lues y restent.
+  await p.faire(async () => { aide.panne = quoi => quoi === 'update'; await page.demander('x', 'n1') })
+  assert.deepEqual([await retraits(p), await p.faire(() => aide.docs['app/ouvrir'].numero)], [[id(0), 'nuage_0a1b2c'], 'n1'])
+})
+
+essai('ce qui travaille n’a pas de bouton ; tout le reste en a un, et la place reste nette', { ...BUREAU, app: AVEC_CLOUD.app, sessions: [...SESSIONS, { ...SESSIONS[0], id: id(5), titre: 'Vernir', etat: 'failed' }, ...CLOUD] }, async p => {
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 5].map(n => choisir(p, n))), [true, false, true, false, true])
+  // Jaune ou rouge, « Ouvrir » est en haut du volet : le bas n'a que ce bouton.
+  assert.deepEqual(await p.faire(id => { choisir(id); return [...document.querySelectorAll('#detail .sortie button, #detail .sortie a')].map(b => b.textContent) }, id(2)), ['Retirer du suivi'])
+  assert.deepEqual(await p.faire(() => ['nuage_aaaaaa', 'nuage_bbbbbb'].map(id => { choisir(id); return !!document.querySelector('#detail .retirer') })), [false, true])
+  assert.doesNotMatch(await p.faire(() => document.querySelector('#detail .retirer + .note').textContent), /ancien plan/, 'une session cloud ne lit pas la page : le sien peut revenir')
+})
+
+essai('le PC est éteint : ce qu’il disait au travail se retire aussi', { ...BUREAU, app: { vuLe: Date.now() - 6e5 } }, async p => {
+  assert.equal(await choisir(p, 1), true); await p.faire(() => document.querySelector('#detail .retirer').click())
+  assert.deepEqual([(await titres(p)).includes('Sculpter'), await p.faire(() => aide.attendre(() => aide.docs['app/ouvrir']?.retraits?.length === 1))], [false, true])
+})
+
+essai('double clic sur « Retirer » : une seule est retirée, rien ne s’ouvre, même si une autre tuile était dessous', { ...BUREAU, calme: true }, async p => {
+  await cliquer(p, await milieu(p, '.noeud', 'Peindre'))
+  const point = await milieu(p, '#detail .retirer'); await cliquer(p, point)
+  // Le volet parti, une autre tuile vient sous la souris.
+  await p.faire((x, y) => { const n = document.querySelector('.noeud'); Object.assign(n.style, { position: 'fixed', transform: 'none', left: x - 40 + 'px', top: y - 20 + 'px', zIndex: 9 }); document.body.append(n) }, ...point)
+  assert.ok(await p.faire((x, y) => !!document.elementFromPoint(x, y).closest('.noeud'), ...point), 'aucune tuile sous la souris : cet essai ne prouve plus rien')
+  await cliquer(p, point, 2); await cliquer(p, point, 3)
+  assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie), await demandees(p), (await retraits(p)).length], [4, null, [], 1])
+})
+
+essai('au clavier : Entrée sur le bouton suffit', BUREAU, async p => {
+  await choisir(p, 0); await p.faire(() => document.querySelector('#detail .retirer').focus())
+  // Une nouvelle du PC redessine le volet : le bouton garde le focus.
+  await p.faire(id => aide.changer(id, { titre: 'Peindre la grange' }), id(0))
+  assert.equal(await p.faire(() => document.activeElement.className), 'retirer')
+  for (const type of ['keyDown', 'keyUp']) await p.dire('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined })
+  assert.equal((await titres(p)).length, 4)
+})
+
+essai('téléphone : le bouton tient sous le doigt, et deux touches rapides sur une tuile ne retirent rien', { tel: true, largeur: 390, hauteur: 780 }, async (p) => {
+  const toucher = async ([x, y]) => { await p.dire('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await p.dire('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) }
+  const voir = () => p.faire(async () => { const b = document.querySelector('#detail .retirer'); b.scrollIntoView({ block: 'nearest' }); await new Promise(ok => setTimeout(ok, 300)); const r = b.getBoundingClientRect(); return { haut: r.height, dedans: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, point: [(r.left + r.right) / 2, (r.top + r.bottom) / 2] } })
+  await choisir(p, 0); const { haut, dedans, point } = await voir(); assert.ok(haut >= 44 && dedans, `${haut} px`)
+  // La tuile est mise juste où sera le bouton : le second toucher tombe dessus.
+  await p.faire(() => choisir(null))
+  await p.faire((x, y) => { const n = [...document.querySelectorAll('.noeud')].find(n => n.textContent.includes('Peindre')), c = n.cloneNode(true); c.onclick = () => cliquer(TACHES.find(t => t.titre === 'Peindre').id); c.id = 'leurre'; Object.assign(c.style, { position: 'fixed', transform: 'none', left: x - 60 + 'px', top: y - 20 + 'px', zIndex: 1 }); document.body.append(c) }, ...point)
+  await toucher(point); await toucher(point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
+  assert.deepEqual([(await titres(p)).length, await p.faire(() => page.choisie)], [5, id(0)])
+  // Une vraie touche, elle, retire.
+  await p.faire(() => document.querySelector('#leurre').remove()); await toucher((await voir()).point); await p.faire(() => new Promise(ok => setTimeout(ok, 500)))
+  assert.equal((await titres(p)).length, 4)
 })
