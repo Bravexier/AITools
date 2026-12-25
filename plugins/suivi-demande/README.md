@@ -47,6 +47,8 @@ Il faut l'application de bureau : c'est elle qui connaît les titres, les groupe
 - `page` : l'adresse de la page, telle que claude.ai la donne. Vide : rien n'est écrit.
 - `caches` : ce qui ne doit jamais sortir de l'ordinateur, noms ou identifiants de groupes et identifiants de conversations, séparés par des virgules. S'il n'y a rien à cacher, écrire `aucun`. **Vide, ou avec un nom de groupe inconnu : rien n'est écrit, et une page déjà remplie se vide.**
 
+- `maison` : facultatif, l'adresse d'un webhook de Home Assistant. Voir [Dans Home Assistant](#dans-home-assistant).
+
 Une conversation prend le plugin à son démarrage. Avant cela, la page montre son titre et son état, mais dit « Plan et équipe non reçus ».
 
 ## Ce qui reste caché
@@ -67,6 +69,8 @@ Vers la page, que vous seul pouvez ouvrir :
 - le nombre de conversations et de sessions cloud au repos, et la limite de la semaine.
 
 Jamais : une conversation cachée, le titre ou le contenu d'une conversation sans groupe, le texte des échanges. D'un chemin de l'ordinateur il ne reste que le dernier nom ; les clés d'accès et mots de passe reconnus deviennent `•••`.
+
+Vers Home Assistant, seulement si le réglage `maison` est rempli : le titre, l'état et la date de chaque conversation montrée.
 
 Deux choses font le chemin inverse, par `app/ouvrir`, le seul document que la page écrive :
 
@@ -128,6 +132,23 @@ Une sous-tâche qui tourne sans la session (entraînement, lot de fichiers) peut
 - `libelle` : le nom affiché ; la clé à défaut.
 
 Un fichier absent, en cours d'écriture ou invalide ne change rien : la dernière valeur lue reste affichée. La session redonne le `compteur` à chaque appel qui redonne la sous-tâche.
+
+## Dans Home Assistant
+
+Avec le réglage `maison`, la session élue envoie aussi la liste à Home Assistant, à chaque changement et au moins une fois par minute, par un `POST` en JSON :
+
+```json
+{
+  "vuLe": 1893488400000,
+  "sessions": [{ "titre": "Refaire la page", "etat": "attente", "depuis": 1893488100000 }]
+}
+```
+
+- `etat` : `attente`, `bloque`, `travail` ou `fini`, dans cet ordre, d'après les mêmes règles que la page. Ce qui est au repos, en pause ou programmé n'est pas envoyé, ce qui est caché non plus.
+- `vuLe` et `depuis` : des millisecondes. Un `vuLe` vieux de plus de trois minutes veut dire que plus personne n'envoie : l'ordinateur est éteint, ou Claude est fermé.
+- Ni question, ni plan, ni nom d'agent ne partent. Quarante conversations au plus.
+
+Côté Home Assistant, un capteur modèle à déclencheur `webhook` suffit, avec `local_only: true`. L'adresse vaut un mot de passe : elle reste dans les réglages de l'ordinateur. Si Home Assistant ne répond pas, la page s'écrit quand même, et `/suivi` le dit ; il répond « reçu » même à un webhook qu'il ne connaît pas.
 
 ## Sessions cloud
 

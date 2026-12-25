@@ -1,6 +1,6 @@
 {
   "name": "suivi-demande",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Toutes les conversations en cours et leurs équipes dans une seule page : état, plan, agents, attentes, remplis sans jeton par la session elle-même.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -14,6 +14,12 @@
       "type": "string",
       "title": "Ce qui ne sort jamais du PC",
       "description": "Groupes de la barre latérale (noms ou identifiants cg-…) et conversations (local_…), séparés par des virgules. « aucun » s'il n'y a rien à cacher. Vide : rien n'est écrit.",
+      "required": false
+    },
+    "maison": {
+      "type": "string",
+      "title": "Webhook de Home Assistant",
+      "description": "Adresse d'un webhook Home Assistant qui reçoit la liste des conversations (titre, état, depuis quand). Vide : rien ne part vers la maison.",
       "required": false
     }
   }

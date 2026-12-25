@@ -11,7 +11,7 @@ export const BAIL_MS = 30_000
  * l'autre finisse. Un retour en arrière du plugin doit la monter lui aussi,
  * sinon les sessions restées sur la version retirée la reprennent sans cesse.
  */
-export const VERSION_BAIL = 2
+export const VERSION_BAIL = 3
 const ETATS_APP: readonly EtatApp[] = ['needs_input', 'failed', 'working', 'unread', 'idle']
 
 /** Le bail à écrire si cette session peut être le veilleur ; rien si une autre, au moins aussi récente, le tient encore. */
