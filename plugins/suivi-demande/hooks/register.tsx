@@ -38,8 +38,9 @@ import {
 } from './demande'
 import { aQuelqueChoseADire, composerFiche, estAuTravail } from './fiche'
 import { releverLeJournal } from './journal'
+import { composerReleve, lireAdresse } from './maison'
 import { lignesDuNuage, lireLeNuage, repereDe, suivreLeNuage } from './nuage'
-import { nombre, texte } from './outils'
+import { nettoyer, nombre, texte } from './outils'
 import { estOuvrable, lienDe, lireOuverture, sertEncore } from './ouverture'
 import { aAvance, estDuProprietaire, estInachevee, finirListe, lireFin, lireListe } from './plan'
 import { agentsDepuis, estRetiree, noterLesRetraits, suiviDepuis } from './retrait'
@@ -76,6 +77,8 @@ const CLIC_MS = 1000
 const GUET_MS = 5000
 /** Une base qui refuse n'est pas harcelée. */
 const SOUFFLE_MS = 30_000
+/** Une maison injoignable ne retarde pas la page. */
+const MAISON_MS = 5000
 /** Une demande déclarée puis oubliée ne masque pas la suite. */
 const OUBLI_MS = 24 * 60 * MINUTE
 const MENAGE_MS = 24 * 60 * MINUTE
@@ -89,8 +92,8 @@ const agents = atom({ plugin: 'suivi-demande', key: 'agents' } as const, [], { s
 const principal = atom({ plugin: 'suivi-demande', key: 'principal' } as const, { estActif: false }, { shape: 'principal-3' })
 const cadre = atom({ plugin: 'suivi-demande', key: 'cadre' } as const, { estCloud: false }, { shape: 'cadre-1' })
 
-/** Les réglages du plugin : l'adresse de la page, et ce qui ne sort jamais du PC. */
-let reglages: { page?: unknown; caches?: unknown } = {}
+/** Les réglages du plugin : l'adresse de la page, ce qui ne sort jamais du PC, et le webhook de Home Assistant. */
+let reglages: { page?: unknown; caches?: unknown; maison?: unknown } = {}
 
 /** Où tourne la session et ce que le dépôt règle. Sans GitHub (session locale), pas d'installation non plus. */
 const etablirLeCadre = async ($: EngineInterface, depots: readonly (string | undefined)[] = []) => {
@@ -631,6 +634,39 @@ const avecLesMeres = async ($: EngineInterface, liste: readonly Conversation[], 
   return toutes
 }
 
+let dernierReleve = ''
+let releveLe = -Infinity
+
+/**
+ * Envoie la liste à Home Assistant, si le réglage `maison` donne son webhook :
+ * à chaque changement, sinon une fois par minute. Une panne attend la minute
+ * suivante, et n'empêche jamais la page de s'écrire.
+ */
+const prevenirLaMaison = async ($: EngineInterface, etat: EtatApplication, retenues: ReadonlySet<string>, permis: () => Promise<boolean>) => {
+  const adresse = lireAdresse(reglages.maison)
+  if (adresse === undefined) return
+  const suivis = new Map<string, Partial<Suivi>>()
+  for (const { id } of etat.sessions) {
+    const garde = retenues.has(id) ? ((await $.store.get(`fiche:${id}`)) as Partial<Garde> | undefined) : undefined
+    if (garde?.suivi !== undefined) suivis.set(id, garde.suivi)
+  }
+  const releve = nettoyer(composerReleve(etat, suivis))
+  const empreinte = JSON.stringify(releve.sessions)
+  const souci = await $.store.get('maison:souci')
+  if (etat.vuLe - releveLe < MINUTE && (empreinte === dernierReleve || souci !== undefined)) return
+  if (!(await permis())) return
+  releveLe = etat.vuLe
+  const refus = await $.http
+    .fetch(adresse, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(releve), timeoutMs: MAISON_MS })
+    .then(({ ok, status }) => (ok ? undefined : `refus ${status}`))
+    // Le message d'erreur peut citer l'adresse, qui vaut un mot de passe : il ne se garde pas.
+    .catch(() => 'injoignable')
+  if (refus === undefined) {
+    dernierReleve = empreinte
+    if (souci !== undefined) await $.store.delete('maison:souci')
+  } else await $.store.set('maison:souci', refus)
+}
+
 /**
  * Une session élue lit l'application au nom de toutes et écrit `app/etat` : une
  * session arrêtée ne peut pas dire son état. `deForce` : une conversation vient
@@ -726,12 +762,12 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
   }
   const aChange = !memeEtat(avant, etat)
   let souci: string | undefined
+  /** Un passage trop lent, dont le bail est échu ou repris, n'écrit pas un état périmé. */
+  const permis = async () =>
+    (await $.clock.now()) < bail.jusqua &&
+    ((await $.store.get('veille:bail')) as Bail | undefined)?.par === id &&
+    (await empreinteDesGardees($)) === gardees
   if (aChange || maintenant - dernierBattement >= MINUTE) {
-    /** Un passage trop lent, dont le bail est échu ou repris, n'écrit pas un état périmé. */
-    const permis = async () =>
-      (await $.clock.now()) < bail.jusqua &&
-      ((await $.store.get('veille:bail')) as Bail | undefined)?.par === id &&
-      (await empreinteDesGardees($)) === gardees
     const { estEcrit, detail } = await ecrire($, adresse, 'app/etat', etat, permis)
     if (estEcrit) {
       dernierBattement = maintenant
@@ -744,6 +780,7 @@ const veiller = async ($: EngineInterface, deForce = false): Promise<string | un
       await $.store.set('veille:souci', detail)
     }
   }
+  await prevenirLaMaison($, etat, retenues, permis)
   await faireLeMenage($, adresse, { toutes, cachees, retirees, estSur, cles, maintenant })
 
   return souci
@@ -899,6 +936,14 @@ const etatDuCloud = async ($: EngineInterface) => {
   return `${Object.keys(sessions).length} connues, ${reglage === 'titres' ? 'avec' : 'sans'} leur titre ; états reçus : ${mots.join(', ') || 'aucun'}`
 }
 
+/** Ce qu'il en est de Home Assistant, pour `/suivi`. Il répond « reçu » même à un webhook inconnu : envoyé ne prouve pas affiché. */
+const etatDeLaMaison = async ($: EngineInterface) => {
+  if (texte(reglages.maison) === undefined) return []
+  if (lireAdresse(reglages.maison) === undefined) return ['Home Assistant : le réglage `maison` n’est pas une adresse de webhook.']
+
+  return [`Home Assistant : ${texte(await $.store.get('maison:souci')) ?? 'liste envoyée'}.`]
+}
+
 const etatDuSuivi = async ($: EngineInterface) => {
   const adresse = await adresseDeLaPage($)
   if (adresse === undefined) return 'Aucune page réglée : donne son adresse au réglage `page` du plugin.'
@@ -910,7 +955,7 @@ const etatDuSuivi = async ($: EngineInterface) => {
   return [
     `Page : ${adresse}`,
     `Cette conversation : ${await mettreAJour($)}.`,
-    ...(estCloud ? [] : [`Liste des conversations : ${souci ?? 'à jour'}.`, `Sessions cloud : ${await etatDuCloud($)}.`]),
+    ...(estCloud ? [] : [`Liste des conversations : ${souci ?? 'à jour'}.`, `Sessions cloud : ${await etatDuCloud($)}.`, ...(await etatDeLaMaison($))]),
     `Lecture de l’application : ${bail === undefined || bail.jusqua < (await $.clock.now()) ? 'personne en ce moment' : bail.par === (await identifiant($)) ? 'cette conversation' : 'une autre conversation'}.`,
     estCloud
       ? 'Cachées : dans le cloud, seule `/suivi cacher` cache, et cette session seulement.'

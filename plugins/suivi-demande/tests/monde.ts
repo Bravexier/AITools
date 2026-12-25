@@ -78,6 +78,8 @@ export type Monde = {
   plateforme?: string
   /** Un programme lancé qui ne rend jamais la main. */
   estLent?: boolean
+  /** Ce qui arrive à un envoi vers Home Assistant : une exception le perd. */
+  maison?: () => unknown
   /** Ce que rend `ListAgents`, relu à chaque appel ; à défaut, la session n'a pas cet outil. */
   nuage?: () => unknown
 }
@@ -95,6 +97,7 @@ export const monde = (on: On, un: Monde = {}) => {
   const lectures: string[] = []
   const lances: string[][] = []
   const octets: number[] = []
+  const envois: { url: string; corps: Objet }[] = []
   let listes = 0
   const temps = mock.clock(on, { now: DEPART })
   // La mémoire du PC, commune aux sessions : par elle, un essai joue ce qu'une autre session y fait.
@@ -166,9 +169,15 @@ export const monde = (on: On, un: Monde = {}) => {
       ? { deny: 'ENOENT' }
       : { value: un.reglages }
   })
-  on('http.fetch', () => ({
-    value: { ok: true, status: 200, headers: {}, text: `<span>V${un.servie?.() ?? '0.0.0'}</span>` },
-  }))
+  on('http.fetch', async (_, e) => {
+    const { url, init: { method, body } = {} } = e
+    if (method === 'POST') {
+      envois.push({ url, corps: JSON.parse(String(body)) as Objet })
+      await un.maison?.()
+    }
+
+    return { value: { ok: true, status: 200, headers: {}, text: `<span>V${un.servie?.() ?? '0.0.0'}</span>` } }
+  })
   on('agent.list', () => ({ value: un.agents?.() ?? [] }) as never)
   on('tool.register', () => ({ value: { tool: OUTIL } }))
   on('command.register', () => ({ value: { command: 'suivi' } }))
@@ -323,6 +332,8 @@ export const monde = (on: On, un: Monde = {}) => {
     lectures,
     /** Les programmes lancés sur le PC, avec leurs arguments. */
     lances,
+    /** Ce qui est parti vers Home Assistant. */
+    envois,
     /** La taille de chaque morceau de fichier lu. */
     octets,
     /** Combien de fois la liste des sessions du compte a été demandée. */
